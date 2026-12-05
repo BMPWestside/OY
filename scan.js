@@ -214,6 +214,8 @@ export function parsePassport(text) {
     const nat = m[3].replace(/</g, '');
     out.nationality = NATIONS[nat] || nat;
     out.expiry = mrzDate(m[7], true);
+    out.dob = mrzDate(m[4], false);
+    if (m[6] === 'M' || m[6] === 'F') out.sex = m[6];
     break;
   }
   for (const l of L) {

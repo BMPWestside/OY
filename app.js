@@ -13,6 +13,7 @@ const TYPES = {
     ['recovery', 'Recovery email or phone'], ['notes', 'Notes', 'multi']] },
   passport: { label: 'Passports', one: 'passport', files: true, fields: [
     ['fullName', 'Full name'], ['number', 'Passport number', 'secret'], ['nationality', 'Nationality'],
+    ['dob', 'Date of birth'], ['sex', 'Sex'], ['placeOfBirth', 'Place of birth'],
     ['issued', 'Date of issue'], ['expiry', 'Date of expiry'], ['placeOfIssue', 'Place of issue'], ['notes', 'Notes', 'multi']] },
   medicare: { label: 'Medicare', one: 'Medicare card', files: true, fields: [
     ['number', 'Card number', 'secret'], ['members', 'People on card (with reference numbers)', 'multi'],
@@ -656,6 +657,14 @@ function normaliseData(d) {
       }
     }
   }
+  if (!d.prefs.ppFields) {
+    for (const it of d.items) if (it.type === 'passport' && Array.isArray(it.fieldList)) {
+      const at = Math.max(0, it.fieldList.findIndex(([k]) => k === 'nationality') + 1) || it.fieldList.length;
+      const add = [['dob', 'Date of birth'], ['sex', 'Sex'], ['placeOfBirth', 'Place of birth']].filter(([k]) => !it.fieldList.some(([x]) => x === k));
+      it.fieldList.splice(at, 0, ...add);
+    }
+    d.prefs.ppFields = 1;
+  }
   if (!d.prefs.since) d.prefs.since = Math.min(Date.now(), ...d.items.map((it) => it.created || it.updated || Date.now()));
   // Old versions changed fields for a whole category. Move those changes onto the items that use them,
   // so a field added for one item no longer shows on every other item.
@@ -698,7 +707,7 @@ async function startSample() {
     { id: 's6', type: 'licence', title: 'NSW driver licence', updated: now, fields: { fullName: 'Sample User', number: '12345678', state: 'NSW', class: 'C', expiry: soon } },
     { id: 's12', type: 'card', title: 'Travel Mastercard', updated: now - 86400000 * 9, fields: { holder: 'SAMPLE USER', number: '5555 4444 3333 1111', expiry: '09/26' } },
     { id: 's13', type: 'login', title: 'Old forum', updated: now - 86400000 * 30, fields: { url: 'forum.example.com', username: 'sampleuser', password: 'password1' } },
-    { id: 's7', type: 'passport', title: 'Australian passport', updated: now, fields: { fullName: 'Sample User', number: 'PA1234567', nationality: 'Australian', expiry: '14/06/2033' } },
+    { id: 's7', type: 'passport', title: 'Australian passport', updated: now, fields: { fullName: 'Sample User', number: 'PA1234567', nationality: 'Australian', dob: '01/01/1985', sex: 'F', placeOfBirth: 'Sydney', issued: '14/06/2023', expiry: '14/06/2033', placeOfIssue: 'Australia' } },
     { id: 's8', type: 'medicare', title: 'Family Medicare', updated: now, fields: { number: '2123 45670 1', members: '1  Sample User\n2  Sample Child', validTo: '11/2030' } },
     { id: 's9', type: 'rewards', title: 'Flybuys', updated: now, fields: { program: 'Flybuys', memberNumber: '6014 3550 0000 0000' } },
     { id: 's10', type: 'taxid', title: 'My TFN', updated: now, fields: { name: 'Sample User', tfn: '123 456 782' } },
@@ -2451,6 +2460,7 @@ function parseExpiry(v) {
   if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/))) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return new Date(y, +m[2] - 1, +m[1], 23, 59); }
   if ((m = s.match(/^(\d{1,2})\s*[-/.]\s*(\d{2}|\d{4})$/))) { const y = +m[2] < 100 ? 2000 + +m[2] : +m[2]; if (+m[1] >= 1 && +m[1] <= 12) return endOfMonth(y, +m[1]); }
   if ((m = s.match(/^([a-z]{3})[a-z]*\.?\s+(\d{4})$/)) && MONTHS[m[1]]) return endOfMonth(+m[2], MONTHS[m[1]]);
+  if ((m = s.match(/^(\d{1,2})\s*[-/. ]\s*([a-z]{3})[a-z]*\.?\s*[-/. ]\s*(\d{4})$/)) && MONTHS[m[2]]) return new Date(+m[3], MONTHS[m[2]] - 1, +m[1], 23, 59);
   return null;
 }
 function expiryOf(it) {
@@ -2601,6 +2611,104 @@ function cardFace(it) {
   return h('div', { class: 'face-wrap' }, card,
     h('div', { class: 'face-btns' }, (digits || f.cvv) && showBtn, h('button', { class: 'mini', onclick: flip }, '↻ Turn over')));
 }
+// ---------- Passports: a closed booklet that opens to the photo page ----------
+const COUNTRY_OF = { australian: ['AUSTRALIA', 'AUS'], 'new zealander': ['NEW ZEALAND', 'NZL'], indian: ['INDIA', 'IND'], british: ['UNITED KINGDOM', 'GBR'],
+  american: ['UNITED STATES', 'USA'], canadian: ['CANADA', 'CAN'], chinese: ['CHINA', 'CHN'], filipino: ['PHILIPPINES', 'PHL'], 'sri lankan': ['SRI LANKA', 'LKA'],
+  nepalese: ['NEPAL', 'NPL'], pakistani: ['PAKISTAN', 'PAK'], bangladeshi: ['BANGLADESH', 'BGD'], malaysian: ['MALAYSIA', 'MYS'], singaporean: ['SINGAPORE', 'SGP'],
+  fijian: ['FIJI', 'FJI'], vietnamese: ['VIETNAM', 'VNM'], irish: ['IRELAND', 'IRL'], 'south african': ['SOUTH AFRICA', 'ZAF'] };
+function ppCountry(nat) {
+  const n = String(nat || '').trim().toLowerCase();
+  if (!n) return ['PASSPORT', ''];
+  return COUNTRY_OF[n] || [n.toUpperCase(), n.slice(0, 3).toUpperCase()];
+}
+function ppDate(v) {
+  const d = parseExpiry(v);
+  const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  return d && !isNaN(d) ? `${String(d.getDate()).padStart(2, '0')} ${MON[d.getMonth()]} ${d.getFullYear()}` : String(v || '').toUpperCase();
+}
+function validityText(e) {
+  if (!e) return null;
+  if (e.days < 0) return `Expired ${Math.abs(e.days)} day${Math.abs(e.days) === 1 ? '' : 's'} ago`;
+  const now = new Date(), end = e.date;
+  let months = (end.getFullYear() - now.getFullYear()) * 12 + end.getMonth() - now.getMonth() - (end.getDate() < now.getDate() ? 1 : 0);
+  if (months < 1) return `${e.days} day${e.days === 1 ? '' : 's'} left`;
+  const y = Math.floor(months / 12), m = months % 12;
+  return [y && `${y} yr`, m && `${m} mo`].filter(Boolean).join(' ') + ' left';
+}
+// An original crest: shield, star and laurels (not any country's real coat of arms)
+const PP_CREST = '<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="m60 6 3.6 7.4 8.1 1.2-5.9 5.7 1.4 8.1L60 24.6l-7.2 3.8 1.4-8.1-5.9-5.7 8.1-1.2z"/>' +
+  '<path d="M38 40c8-2 15-4 22-8 7 4 14 6 22 8v24c0 16-10 26-22 32-12-6-22-16-22-32z"/><path d="M60 32v64M38 60h44"/>' +
+  '<circle cx="50" cy="49" r="2.4"/><circle cx="70" cy="49" r="2.4"/><path d="m60 66 2.6 5.4 5.9.8-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.8z"/>' +
+  '<path d="M30 48c-6 10-5 24 4 34M27 58l5 1M28 68l5-1M31 77l5-3M90 48c6 10 5 24-4 34M93 58l-5 1M92 68l-5-1M89 77l-5-3"/></svg>';
+const PP_CHIP = '<svg viewBox="0 0 40 26" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="2" width="36" height="22" rx="3"/><circle cx="20" cy="13" r="6"/></svg>';
+function svgEl(markup, cls) { const s = document.createElement('span'); s.className = cls; s.innerHTML = markup; return s; }
+
+function passportBook(it) {
+  const f = it.fields;
+  const [country, code] = ppCountry(f.nationality);
+  const e = expiryOf(it);
+  const name = String(f.fullName || it.title).trim();
+  const parts = name.split(/\s+/);
+  const family = parts.length > 1 ? parts[parts.length - 1] : name;
+  const given = parts.length > 1 ? parts.slice(0, -1).join(' ') : '';
+  const open = state.ppOpen === it.id;
+  const dot = h('span', { class: `pp-dot ${e ? e.status : 'none'}`, title: e ? (e.status === 'ok' ? 'Valid' : e.status === 'soon' ? 'Expiring soon' : 'Expired') : '' });
+  const cover = h('button', { class: 'pp-cover', 'aria-label': `${name}'s passport — tap to open` },
+    dot, svgEl(PP_CREST, 'pp-crest'),
+    h('span', { class: 'pp-country' }, country === 'PASSPORT' ? '' : country),
+    h('span', { class: 'pp-word' }, 'PASSPORT'), svgEl(PP_CHIP, 'pp-chip'),
+    h('span', { class: 'pp-holder' }, name.toUpperCase()));
+  // the photo page
+  const photo = h('span', { class: 'pp-photo' }, catIcon('passport', 'ico'));
+  frontPicture(it).then(async (pic) => {
+    if (!pic) return;
+    const fid = await ensureFace(it, pic.att, pic).catch(() => null);
+    const bytes = await attLoad(fid || pic.id);
+    photo.replaceChildren();
+    photo.style.backgroundImage = `url("${URL.createObjectURL(new Blob([bytes], { type: fid ? 'image/jpeg' : pic.type }))}")`;
+    photo.classList.add('has-img');
+    if (fid) save();                                   // keep the face crop for next time
+  }).catch(() => {});
+  const num = String(f.number || '').replace(/\s/g, '');
+  const numEl = h('span', { class: 'pp-val pp-blur' }, num || '—');
+  let shown = false;
+  const showBtn = num && h('button', { class: 'pp-show', onclick: (ev) => { ev.stopPropagation(); shown = !shown; numEl.classList.toggle('pp-blur', !shown); showBtn.textContent = shown ? 'HIDE' : 'SHOW'; } }, 'SHOW');
+  const cell = (label, value, extra) => value ? h('span', { class: 'pp-cell' }, h('span', { class: 'pp-lab' }, label), h('span', { class: 'pp-val' }, value), extra || null) : null;
+  const page = h('div', { class: 'pp-page' },
+    h('span', { class: 'pp-band' }, svgEl(PP_CHIP, 'pp-chip-sm'), h('span', {}, country === 'PASSPORT' ? '' : country)),
+    h('span', { class: 'pp-page-word' }, 'PASSPORT'),
+    h('div', { class: 'pp-grid' },
+      photo,
+      h('div', { class: 'pp-fields' },
+        h('span', { class: 'pp-two' }, cell('Type', 'P'), cell('Code of issuing state', code)),
+        h('span', { class: 'pp-cell' }, h('span', { class: 'pp-lab' }, 'Document No.'), h('span', { class: 'pp-num' }, numEl, showBtn)),
+        cell('Family name', family.toUpperCase()),
+        cell('Given names', given.toUpperCase()),
+        cell('Nationality', String(f.nationality || '').toUpperCase()),
+        h('span', { class: 'pp-two' }, cell('Date of birth', f.dob && ppDate(f.dob)), cell('Sex', String(f.sex || '').toUpperCase().slice(0, 1))),
+        cell('Place of birth', String(f.placeOfBirth || '').toUpperCase()),
+        h('span', { class: 'pp-two' }, cell('Date of issue', f.issued && ppDate(f.issued)), cell('Date of expiry', f.expiry && ppDate(f.expiry))),
+        cell('Authority', String(f.placeOfIssue || '').toUpperCase()))),
+    h('span', { class: 'pp-mrz', 'aria-hidden': 'true' }, h('span', {}), h('span', {})));
+  const book = h('div', { class: `pp-book ${open ? 'open' : ''}` }, page, cover);
+  const toggle = () => {
+    const now = !book.classList.contains('open');
+    book.classList.toggle('open', now);
+    state.ppOpen = now ? it.id : null;
+    closeBtn.hidden = !now;
+    buzz(10);
+  };
+  cover.onclick = toggle;
+  const closeBtn = h('button', { class: 'mini', hidden: !open, onclick: toggle }, 'Close passport');
+  return h('div', { class: 'pp-wrap' }, book,
+    e && h('section', { class: 'card pp-valid' },
+      h('span', { class: 'cf-cap' }, 'Validity'),
+      h('b', { class: `pp-left ${e.status}` }, validityText(e)),
+      h('span', { class: 'muted small' }, `${e.days < 0 ? 'Expired' : 'Expires'} ${e.date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`)),
+    h('div', { class: 'face-btns' }, closeBtn));
+}
+
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
 // The real document (photo, or PDF page 1) when there is one; otherwise the drawn ID card
 function docFront(it) {
@@ -2962,7 +3070,7 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
       !(def.files && it.mode === 'files') &&
