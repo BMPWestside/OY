@@ -1,6 +1,7 @@
 // OY! (Only You) — app screens
 import * as C from './crypto.js';
 import * as S from './store.js';
+import * as SC from './scan.js';
 
 // ---------------- Categories ----------------
 // 'files' categories can hold photos / PDFs (front and back of a card, scans).
@@ -63,6 +64,7 @@ function typeIcon(k) { return TYPES[k] ? k : (typeDef(k).icon || 'folder'); }
 
 // Gold line icons (static markup, no user data)
 const ICON_PATHS = {
+  camera: '<path d="M3.5 8.6a2 2 0 0 1 2-2h2.2l1.6-2.1h5.4l1.6 2.1h2.2a2 2 0 0 1 2 2v9.4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.6"/>',
   login: '<circle cx="8" cy="15" r="4"/><path d="M11 12.2 19.5 3.7M16.5 6.7l2.6 2.6M14.3 8.9l2 2"/>',
   email: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.6 6.6 8.4 6.6 8.4-6.6"/>',
   passport: '<rect x="5" y="2.8" width="14" height="18.4" rx="1.6"/><circle cx="12" cy="10" r="3.4"/><path d="M8.6 10h6.8M12 6.6c1.2 1 1.2 5.8 0 6.8M12 6.6c-1.2 1-1.2 5.8 0 6.8M9 17h6"/>',
@@ -283,14 +285,26 @@ function strengthBar(input) {
   return h('div', { class: 'meter' }, h('div', { class: 'meter-track' }, fill), label);
 }
 
+// Copied secrets are wiped from the clipboard after a minute. Phones only allow that during a tap,
+// so if the timer can't do it, the next tap anywhere in the app does.
+const CLIP_SECS = 60;
+let clipAt = 0, clipTimer = null;
 async function copy(text, what = 'Copied') {
   try {
     await navigator.clipboard.writeText(text);
     buzz(12);
-    toast(`${what} — clears in 30s`);
-    setTimeout(() => { if (document.hasFocus()) navigator.clipboard.writeText('').catch(() => {}); }, 30000);
+    clipAt = Date.now();
+    toast(`${what} — clears in 1 minute`);
+    clearTimeout(clipTimer);
+    clipTimer = setTimeout(() => clearClipboard(), CLIP_SECS * 1000 + 50);
   } catch { toast('Could not copy on this device', 'err'); }
 }
+function clearClipboard(force = false) {
+  if (!clipAt || (!force && Date.now() - clipAt < CLIP_SECS * 1000)) return;
+  const at = clipAt;
+  navigator.clipboard.writeText('').then(() => { if (clipAt === at) clipAt = 0; }).catch(() => {});
+}
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => clearClipboard(), { capture: true, passive: true }));
 
 function download(name, text, type = 'application/json') {
   if (PREVIEW) return toast('Downloads work in the real app');
@@ -302,17 +316,15 @@ function download(name, text, type = 'application/json') {
 
 // ---------------- Themes ----------------
 // Each theme is three colours: accent, light accent, deep base. The rest is mixed from them.
+// Four themes. Teal is OY!'s own colour (the app icon); older theme choices map to the nearest one.
 const THEMES = {
-  vault:    { name: 'Vault',    colours: null },                                  // navy & gold, follows light/dark
-  gold:     { name: 'Gold',     colours: ['#C9A24A', '#E0BD68', '#3A2C0E'] },
   teal:     { name: 'Teal',     colours: ['#1AA3B2', '#4FD0DB', '#062B35'] },
-  emerald:  { name: 'Emerald',  colours: ['#2FB872', '#6FDDA2', '#0A2A1C'] },
-  rose:     { name: 'Rose',     colours: ['#D9748A', '#F0A6B6', '#2F1019'] },
-  copper:   { name: 'Copper',   colours: ['#D07A45', '#EBA37A', '#2E170B'] },
-  sapphire: { name: 'Sapphire', colours: ['#4C8DDB', '#8DB9EE', '#0B1E36'] },
-  crimson:  { name: 'Crimson',  colours: ['#D9534A', '#EF8C84', '#2C0C0A'] },
-  graphite: { name: 'Graphite', colours: ['#AEB8C6', '#D9E0E9', '#16191F'] }
+  vault:    { name: 'Vault',    colours: null },                                  // navy & gold, follows light/dark
+  graphite: { name: 'Graphite', colours: ['#AEB8C6', '#D9E0E9', '#16191F'] },
+  rose:     { name: 'Rose',     colours: ['#D9748A', '#F0A6B6', '#2F1019'] }
 };
+const OLD_THEMES = { gold: 'vault', copper: 'rose', crimson: 'rose', sapphire: 'teal', emerald: 'teal' };
+function themeKey(k) { k = OLD_THEMES[k] || k; return THEMES[k] ? k : 'teal'; }
 const VAULT_SWATCH = ['#D9AD4B', '#F1CD78', '#08152B'];
 function mix(a, b, t) {
   const p = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
@@ -328,7 +340,8 @@ function isLight() {
 }
 function applyTheme(key) {
   const root = document.documentElement;
-  const t = THEMES[key] || THEMES.vault;
+  key = themeKey(key);
+  const t = THEMES[key];
   if (!t.colours && savedAppearance() === 'auto') {
     // Vault on Auto keeps the hand-tuned light and dark palettes from the stylesheet
     TOKENS.forEach((k) => root.style.removeProperty(k));
@@ -366,7 +379,7 @@ function setAppearance(a) {
   applyTheme(savedTheme());
   if (state.data) { state.data.prefs.appearance = a; save(); }
 }
-function savedTheme() { try { return localStorage.getItem('oy.theme') || 'vault'; } catch { return 'vault'; } }
+function savedTheme() { try { return themeKey(localStorage.getItem('oy.theme') || 'teal'); } catch { return 'teal'; } }
 function chooseTheme(key) {
   try { localStorage.setItem('oy.theme', key); } catch {}
   applyTheme(key);
@@ -405,7 +418,7 @@ function go(screen, extra = {}) {
 }
 
 // Pages slide forward/back by how deep they sit
-const DEPTH = { welcome: 0, create: 1, recovery: 2, unlock: 0, recover: 1, vault: 1, settings: 2, category: 2, item: 3, edit: 4, bin: 3, kit: 3 };
+const DEPTH = { welcome: 0, create: 1, recovery: 2, unlock: 0, recover: 1, vault: 1, settings: 2, category: 2, item: 3, edit: 4, bin: 3, kit: 3, dupes: 3 };
 let lastScreen = null;
 function render() {
   const view = VIEWS[state.screen] || VIEWS.welcome;
@@ -418,6 +431,7 @@ function render() {
   }
   lastScreen = state.screen;
   app.replaceChildren(el);
+  document.body.classList.toggle('title-up', scrollY > 40);
   if (state.busy) app.append(h('div', { class: 'busy' }, h('div', { class: 'spinner' }), h('p', {}, state.busy)));
 }
 
@@ -463,7 +477,7 @@ function updateSyncBadge() { const b = document.getElementById('sync'); if (b) b
 function lock(msg) {
   if (state.screen === 'edit') discardDraftFiles(state.draft);
   C.lockSession(state.session);
-  Object.assign(state, { session: null, data: null, itemId: null, draft: null, query: '', arranging: null });
+  Object.assign(state, { session: null, data: null, itemId: null, draft: null, query: '', arranging: null, tourStep: null });
   document.querySelectorAll('.overlay').forEach((o) => o.remove());
   go('unlock');
   if (msg) toast(msg);
@@ -476,10 +490,19 @@ function resetIdle() {
   idleTimer = setTimeout(() => lock('Locked after inactivity'), mins * 60000);
 }
 ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((ev) => addEventListener(ev, resetIdle, { passive: true }));
+// Lock as soon as you switch apps or lock the phone (on by default; not while choosing a photo or file)
+function lockOnLeave() { return !!(state.data && state.data.prefs.lockOnLeave !== false && state.account && state.account.id !== 'sample'); }
+let pickerAt = 0;
+document.addEventListener('click', (e) => { if (e.target instanceof HTMLInputElement && e.target.type === 'file') pickerAt = Date.now(); }, true);
+const pickerOpen = () => pickerAt && Date.now() - pickerAt < 10 * 60000;
+addEventListener('focus', () => { setTimeout(() => { pickerAt = 0; }, 1500); });
+document.addEventListener('change', (e) => { if (e.target instanceof HTMLInputElement && e.target.type === 'file') pickerAt = 0; }, true);
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) hiddenAt = Date.now();
-  else if (state.session && hiddenAt) {
+  if (document.hidden) {
+    hiddenAt = Date.now();
+    if (state.session && lockOnLeave() && !pickerOpen()) lock();
+  } else if (state.session && hiddenAt) {
     const mins = (state.data.prefs && state.data.prefs.lockMinutes) || 5;
     if (Date.now() - hiddenAt > mins * 60000) lock('Locked while you were away');
   }
@@ -623,7 +646,17 @@ function normaliseData(d) {
     }
     if (!TYPES[it.type] && !(d.prefs.custom || []).some((c) => c.id === it.type)) it.type = 'note';
     it.files = Array.isArray(it.files) ? it.files : [];
+    if (!it.pwAt) {                     // when the password was last changed (older items: best guess)
+      const pk = (Array.isArray(it.fieldList) ? it.fieldList : (TYPES[it.type] || TYPES.note).fields)
+        .find(([k, label, kind = '']) => kind.includes('secret') && (k === 'password' || /password/i.test(label)));
+      if (pk && it.fields[pk[0]]) {
+        const h0 = (it.history || []).find((x) => x.k === pk[0]);
+        it.pwAt = (h0 && h0.at) || it.created || it.updated || Date.now();
+        if (!h0 && !it.created) it.pwGuess = true;      // we only know it's at least this old
+      }
+    }
   }
+  if (!d.prefs.since) d.prefs.since = Math.min(Date.now(), ...d.items.map((it) => it.created || it.updated || Date.now()));
   // Old versions changed fields for a whole category. Move those changes onto the items that use them,
   // so a field added for one item no longer shows on every other item.
   if (d.prefs.fields && typeof d.prefs.fields === 'object') {
@@ -653,10 +686,14 @@ async function startSample() {
   const sd = new Date(now + 86400000 * 41);
   const soon = `${String(sd.getDate()).padStart(2, '0')}/${String(sd.getMonth() + 1).padStart(2, '0')}/${sd.getFullYear()}`;
   const sample = normaliseData({ items: [
-    { id: 's1', type: 'login', title: 'Netflix', updated: now, fields: { url: 'netflix.com', username: 'sample.user@gmail.com', password: 'Tq8#vLm2-Rk9wPz!' } },
+    { id: 's1', type: 'login', title: 'Netflix', updated: now, fields: { url: 'netflix.com', username: 'sample.user@gmail.com', password: 'Tq8#vLm2-Rk9wPz!' },
+      sub: { cost: 18.99, every: 'month', next: new Date(now + 86400000 * 5).toISOString().slice(0, 10) } },
+    { id: 's14', type: 'login', title: 'Spotify', updated: now, fields: { url: 'spotify.com', username: 'sample.user@gmail.com', password: 'Harbour-Lamp-73!kite' },
+      sub: { cost: 13.99, every: 'month', next: new Date(now + 86400000 * 19).toISOString().slice(0, 10) } },
+    { id: 's15', type: 'login', title: 'Netflix (old)', updated: now - 86400000 * 400, pwAt: now - 86400000 * 1300, fields: { url: 'netflix.com', username: 'sample.user@gmail.com', password: 'OldNetflix-2019!x' } },
     { id: 's2', type: 'login', title: 'myGov', fav: true, updated: now, fields: { url: 'my.gov.au', username: 'sample.user', password: 'Mango-tree-river-1987!' } },
     { id: 's3', type: 'email', title: 'Personal Gmail', updated: now, fields: { address: 'sample.user@gmail.com', password: 'Mango-tree-river-1987!', provider: 'Gmail' } },
-    { id: 's4', type: 'card', title: 'Everyday Visa', updated: now, fields: { holder: 'SAMPLE USER', number: '4111 1111 1111 1234', expiry: '08/29', cvv: '123' } },
+    { id: 's4', type: 'card', title: 'CommBank Everyday Visa', updated: now, fields: { holder: 'SAMPLE USER', number: '4111 1111 1111 1111', expiry: '08/29', cvv: '123' } },
     { id: 's5', type: 'bank', title: 'Savings account', updated: now, fields: { bank: 'Sample Bank', accountName: 'Sample User', bsb: '062-000', accountNumber: '12345678' } },
     { id: 's6', type: 'licence', title: 'NSW driver licence', updated: now, fields: { fullName: 'Sample User', number: '12345678', state: 'NSW', class: 'C', expiry: soon } },
     { id: 's12', type: 'card', title: 'Travel Mastercard', updated: now - 86400000 * 9, fields: { holder: 'SAMPLE USER', number: '5555 4444 3333 1111', expiry: '09/26' } },
@@ -741,6 +778,8 @@ VIEWS.recovery = () => {
     h('button', { class: 'btn gold big', onclick: () => {
       if (!saved.checked) return toast('Please save it first, then tick the box', 'err');
       state.recoveryKey = null; go('vault'); resetIdle();
+      let toured = false; try { toured = !!localStorage.getItem('oy.toured'); } catch {}
+      if (!toured) setTimeout(showTour, 350);
     } }, 'Open my vault'));
 };
 
@@ -788,7 +827,8 @@ async function unlockSuccess(res) {
   Object.assign(state, { session: res.session, data: normaliseData(res.data) });
   if (state.data.prefs.icons && state.data.prefs.icons !== savedIconStyle()) { try { localStorage.setItem('oy.icons', state.data.prefs.icons); } catch {} applyIconStyle(state.data.prefs.icons); }
   if (state.data.prefs.appearance && state.data.prefs.appearance !== savedAppearance()) { try { localStorage.setItem('oy.appearance', state.data.prefs.appearance); } catch {} applyTheme(savedTheme()); }
-  if (state.data.prefs.theme && state.data.prefs.theme !== savedTheme()) { try { localStorage.setItem('oy.theme', state.data.prefs.theme); } catch {} applyTheme(state.data.prefs.theme); }
+  if (state.data.prefs.text && state.data.prefs.text !== savedText()) { try { localStorage.setItem('oy.text', state.data.prefs.text); } catch {} applyText(state.data.prefs.text); }
+  if (state.data.prefs.theme && themeKey(state.data.prefs.theme) !== savedTheme()) { try { localStorage.setItem('oy.theme', themeKey(state.data.prefs.theme)); } catch {} applyTheme(state.data.prefs.theme); }
   const screen = document.querySelector('.unlock-screen');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (screen && !reduce) {
@@ -928,8 +968,8 @@ VIEWS.recover = () => {
     h('button', { class: 'btn link', onclick: () => go('unlock') }, 'Back'));
 };
 
-function topBar(title, left, right) {
-  return h('header', { class: 'topbar' },
+function topBar(title, left, right, { large = false } = {}) {
+  return h('header', { class: `topbar ${large ? 'has-large' : ''}` },
     h('div', { class: 'topbar-left' }, left),
     h('div', { class: 'topbar-title' }, title),
     h('div', { class: 'topbar-right' }, right));
@@ -1440,7 +1480,7 @@ VIEWS.vault = () => {
     ? h('button', { class: 'icon-btn text', onclick: finishArrange }, 'Done')
     : h('span', { class: 'topbar-group' },
         iconBtn(listView ? 'grid' : 'list', listView ? 'Show as icons' : 'Show as list', () => setHomeView(listView ? 'icons' : 'list')),
-        iconBtn('lock', 'Lock', () => lock('Locked')));
+        iconBtn('lock', 'Lock', () => { clearClipboard(true); lock('Locked'); }));
   const left = arranging
     ? h('button', { class: 'icon-btn text muted-btn', onclick: () => { state.arranging = null; render(); } }, 'Cancel')
     : iconBtn('settings', 'Settings', () => go('settings'));
@@ -1450,6 +1490,7 @@ VIEWS.vault = () => {
     !arranging && homeHeader(),
     !arranging && h('button', { class: 'sync-bar', hidden: !(isDrive() && !S.hasToken()), onclick: reconnectDrive },
       icon('recent', 'ico'), h('span', {}, 'Sync paused — tap to reconnect Google Drive')),
+    !arranging && backupNudge(),
     grid,
     arranging && h('button', { class: 'btn link subtle reset-order', onclick: () => { state.arranging = allHomeKeys(); render(); } }, 'Reset to original order'));
 };
@@ -1542,6 +1583,11 @@ const EMOJI = {
   taxid: '🧾', wifi: '📶', note: '📝', more: '➕', document: '📂', folder: '📁', house: '🏠', car: '🚙', heart: '❤️',
   briefcase: '💼', globe: '🌏', phone: '📱', shield: '🛡️', tag: '🏷️', book: '📚'
 };
+// Text size for easier reading (the whole app scales with it)
+const TEXT_SIZES = [['normal', 'Default'], ['large', 'Large'], ['larger', 'Larger']];
+function savedText() { try { return localStorage.getItem('oy.text') || 'normal'; } catch { return 'normal'; } }
+function applyText(v) { document.documentElement.dataset.text = v; }
+function setText(v) { try { localStorage.setItem('oy.text', v); } catch {} applyText(v); if (state.data) { state.data.prefs.text = v; save(); } }
 function savedGlass() { try { return localStorage.getItem('oy.glass') !== 'off'; } catch { return true; } }
 function applyGlass(on) { document.documentElement.dataset.glass = on ? 'on' : 'off'; }
 function setGlass(on) { try { localStorage.setItem('oy.glass', on ? 'on' : 'off'); } catch {} applyGlass(on); }
@@ -1667,8 +1713,13 @@ function openMore() {
   // every folder that is not on the home screen: Other documents, custom categories and any built-in type moved here
   const inMore = allFolderKeys().filter((k) => !onHome(k))
     .sort((a, b) => (a === 'document' ? -1 : b === 'document' ? 1 : typeDef(a).label.localeCompare(typeDef(b).label)));
+  const total = subsTotal();
+  const subsRow = h('div', { class: 'more-row-wrap' }, h('button', { class: 'more-row', onclick: () => { close(); go('category', { category: 'subs', from: null }); } },
+    catIcon('tag', 'ico more-ico'), h('span', { class: 'more-label' }, 'Subscriptions'),
+    h('span', { class: 'more-count' }, total ? `${money(total)}/mth` : '')));
   const close = modal('More', h('div', { class: 'more-list' },
     row(null, 'Add new', 'plus', () => { close(); categoryEditor(); }, 'more-add'),
+    subsRow,
     inMore.map((k) => row(k, typeDef(k).label, tileIcon(k), () => { close(); go('category', { category: k }); }))),
   (c) => [h('button', { class: 'btn ghost', onclick: c }, 'Close')]);
 }
@@ -1719,15 +1770,16 @@ function vaultHealth(items = state.data.items) {
   const weak = pw.filter((x) => x.hl.label === 'Weak').map((x) => x.it);
   const reused = pw.filter((x) => x.hl.label === 'Reused').map((x) => x.it);
   const okay = pw.filter((x) => x.hl.label === 'Okay').map((x) => x.it);
+  const old = pw.filter((x) => x.hl.label === 'Old').map((x) => x.it);
   const leakedList = pw.filter((x) => x.hl.label === 'Leaked').map((x) => x.it);
   const dated = items.filter((it) => expiryOf(it));
   const inSet = new Set(items);
   const expiring = expiringItems().filter((it) => inSet.has(it));
   const expired = expiring.filter((it) => expiryOf(it).status === 'expired');
   const checks = pw.length + dated.length;
-  const bad = leakedList.length + weak.length + reused.length + okay.length * 0.4 + expired.length + (expiring.length - expired.length) * 0.5;
+  const bad = leakedList.length + weak.length + reused.length + (okay.length + old.length) * 0.4 + expired.length + (expiring.length - expired.length) * 0.5;
   const score = checks ? Math.max(0, Math.min(100, Math.round(100 * (1 - bad / checks)))) : 100;
-  return { score, checks, weak, reused, okay, leaked: leakedList, expiring, toFix: leakedList.length + weak.length + reused.length + expiring.length };
+  return { score, checks, weak, reused, okay, old, leaked: leakedList, expiring, toFix: leakedList.length + weak.length + reused.length + expiring.length };
 }
 function scoreRing(score, size = 140) {
   const r = 52, c = 2 * Math.PI * r;
@@ -1758,7 +1810,7 @@ function healthCard(items, cat) {
   const vh = vaultHealth(items);
   if (!vh.checks) return null;
   const bits = [vh.leaked.length && `${vh.leaked.length} leaked`, vh.weak.length && `${vh.weak.length} weak`, vh.reused.length && `${vh.reused.length} reused`, vh.expiring.length && `${vh.expiring.length} expiring`,
-    vh.okay.length && `${vh.okay.length} could be stronger`].filter(Boolean);
+    vh.old.length && `${vh.old.length} old`, vh.okay.length && `${vh.okay.length} could be stronger`].filter(Boolean);
   return h('button', { class: `health-strip ${vh.score >= 80 ? 'good' : vh.score >= 50 ? 'mid' : 'bad'}`,
     onclick: () => go('category', { category: 'health', healthCat: cat, healthTab: null, from: null }) },
     scoreRing(vh.score, 30),
@@ -1814,13 +1866,16 @@ function healthView() {
   const cat = state.healthCat;
   const vh = vaultHealth(cat && cat !== 'all' ? state.data.items.filter((it) => it.type === cat) : state.data.items);
   const tab = state.healthTab || (vh.leaked.length ? 'leaked' : vh.weak.length ? 'weak' : vh.reused.length ? 'reused' : 'expiring');
-  const lists = { leaked: vh.leaked, weak: vh.weak, reused: vh.reused, expiring: vh.expiring };
+  const lists = { leaked: vh.leaked, weak: vh.weak, reused: vh.reused, expiring: vh.expiring, old: vh.old };
+  const dupes = findDuplicates(cat && cat !== 'all' ? state.data.items.filter((it) => it.type === cat) : state.data.items);
   const card = (key, label, ic, note) => h('button', { class: `hcard ${tab === key ? 'on' : ''} ${lists[key].length ? 'has' : ''}`,
     onclick: () => { state.healthTab = key; render(); } },
     icon(ic, 'ico'), h('span', { class: 'hcard-n' }, lists[key].length), h('span', { class: 'hcard-l' }, label), h('span', { class: 'hcard-note' }, note));
   const verdict = vh.score >= 90 ? 'Excellent' : vh.score >= 80 ? 'Looking good' : vh.score >= 50 ? 'A few things to fix' : 'Needs attention';
   const rows = lists[tab];
-  const tips = { leaked: 'These passwords have appeared in data breaches. Change each one on the website, then update it here.', weak: 'Open each one, tap Edit, then Generate a new password.', reused: 'Give each account its own password, so one leak can’t unlock the others.', expiring: 'Renew these, then update the expiry date here.' };
+  const tips = { leaked: 'These passwords have appeared in data breaches. Change each one on the website, then update it here.', weak: 'Open each one, tap Edit, then Generate a new password.', reused: 'Give each account its own password, so one leak can’t unlock the others.', expiring: 'Renew these, then update the expiry date here.',
+    old: 'These haven’t changed in a long while. Banks, email and government logins are flagged after a year, others after three.' };
+  const extra = (key, ic, label, n, onclick) => h('button', { class: `hx-row ${tab === key ? 'on' : ''}`, onclick }, icon(ic, 'ico'), h('span', {}, label), h('b', {}, n), h('span', { class: 'home-chev' }, '›'));
   return h('div', { class: 'screen' },
     topBar(cat && cat !== 'all' ? `${typeDef(cat).label} health` : 'Vault health', iconBtn('back', 'Back', () => go('category', { category: cat || 'all' })), null),
     h('div', { class: 'content' },
@@ -1832,6 +1887,9 @@ function healthView() {
         card('weak', 'Weak', 'login', 'Easy to guess'),
         card('reused', 'Reused', 'copy', 'Same password twice'),
         card('expiring', 'Expiring', 'expiring', 'Within 3 months')),
+      h('div', { class: 'hx' },
+        extra('old', 'recent', 'Old passwords', vh.old.length, () => { state.healthTab = 'old'; render(); }),
+        extra('dupes', 'copy', 'Possible duplicates', dupes.length, () => go('dupes', { dupesBack: { category: 'health', healthCat: cat } }))),
       tab === 'leaked' && breachButton(),
       tab === 'expiring' && rows.length > 0 && h('button', { class: 'btn outline', onclick: () => calendarReminders(rows) }, icon('recent', 'ico'), 'Add renewal reminders to Calendar'),
       rows.length
@@ -1843,6 +1901,7 @@ function healthView() {
 VIEWS.category = () => {
   const k = state.category;
   if (k === 'health') return healthView();
+  if (k === 'subs') return subsView();
   if (SPECIAL[k]) return specialView(k);
   const def = typeDef(k);
   const custom = customCats().find((c) => c.id === k);
@@ -1851,9 +1910,9 @@ VIEWS.category = () => {
   const add = () => showFact(() => go('edit', { itemId: null, draft: { id: uid(), type: k, title: '', fav: false, fields: {}, files: [] } }));
   return h('div', { class: 'screen' },
     topBar(def.label, iconBtn('back', 'Back', () => go('vault')),
-      custom ? h('button', { class: 'icon-btn text', onclick: () => categoryEditor(custom) }, 'Edit') : null),
+      custom ? h('button', { class: 'icon-btn text', onclick: () => categoryEditor(custom) }, 'Edit') : null, { large: true }),
     h('div', { class: 'content' },
-      h('div', { class: 'cat-hero' }, catIcon(typeIcon(k), 'ico ico-hero')),
+      largeTitle(def.label, typeIcon(k)),
       rows.length > 0 && healthCard(rows, k),
       rows.length
         ? h('ul', { class: 'list' }, rows.map((it) => itemRow(it)))
@@ -2009,6 +2068,237 @@ function recordHistory(oldItem, newFields, def) {
   return hist.slice(0, 20);
 }
 
+// ---------- Duplicates ----------
+// Two items are probably the same thing when they share a website and username, or the same card / account / ID number.
+function dupKey(it) {
+  const f = it.fields || {};
+  const low = (v) => String(v || '').trim().toLowerCase();
+  const digits = (v) => String(v || '').replace(/\W/g, '').toLowerCase();
+  switch (it.type) {
+    case 'login': case 'email': {
+      const who = low(f.username || f.address);
+      const site = siteDomain(it) || low(it.title);
+      return who || f.url ? `${it.type === 'email' ? 'email' : 'login'}|${site}|${who}` : null;
+    }
+    case 'card': return digits(f.number).length >= 12 ? `card|${digits(f.number)}` : null;
+    case 'bank': return f.accountNumber ? `bank|${digits(f.bsb)}|${digits(f.accountNumber)}` : null;
+    case 'passport': case 'licence': case 'medicare': case 'taxid': {
+      const n = digits(f.number || f.tfn || f.abn);
+      return n.length >= 5 ? `${it.type}|${n}` : null;
+    }
+    case 'wifi': return f.ssid ? `wifi|${low(f.ssid)}` : null;
+    case 'rewards': return f.memberNumber ? `rewards|${digits(f.memberNumber)}` : null;
+    default: return null;
+  }
+}
+function findDuplicates(items = state.data.items) {
+  const ignore = new Set(state.data.prefs.dupIgnore || []);
+  const groups = new Map();
+  for (const it of items) {
+    const k = dupKey(it);
+    if (!k) continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(it);
+  }
+  return [...groups].filter(([k, g]) => g.length > 1 && !ignore.has(k + '#' + g.map((x) => x.id).sort().join(',')))
+    .map(([key, g]) => ({ key, items: g.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)) }));
+}
+// Keep the newest; fill its empty details from the others; older passwords go into its history; the others go to Recently deleted
+async function mergeGroup(g) {
+  const [keep, ...rest] = g.items;
+  const fields = itemFields(keep);
+  for (const o of rest) {
+    for (const [k, v] of Object.entries(o.fields)) {
+      if (!String(v).trim()) continue;
+      const cur = keep.fields[k];
+      if (!cur) { keep.fields[k] = v; if (!fields.some(([x]) => x === k) && Array.isArray(keep.fieldList)) keep.fieldList.push([k, k]); continue; }
+      if (cur === v) continue;
+      const def = itemFields(o).find(([x]) => x === k) || [k, k];
+      if ((def[2] || '').includes('secret')) keep.history = [{ k, label: def[1], v, at: o.pwAt || o.updated || Date.now() }, ...(keep.history || [])].slice(0, 20);
+      else if (k === 'notes' && !String(cur).includes(v)) keep.fields.notes = `${cur}\n\n${v}`;
+    }
+    keep.fav = keep.fav || o.fav;
+    if ((o.files || []).length) { keep.files = [...(keep.files || []), ...o.files]; o.files = []; }  // files move across, so emptying the bin can't delete them
+    if (!keep.sub && o.sub) keep.sub = o.sub;
+    if (!keep.logoId && o.logoId) { keep.logoId = o.logoId; delete o.logoId; }
+    binItem(o);
+  }
+  keep.updated = Date.now();
+}
+VIEWS.dupes = () => {
+  const groups = findDuplicates();
+  const back = () => { const b = state.dupesBack || { category: 'health', healthCat: null }; b.screen ? go(b.screen) : go('category', b); };
+  const group = (g) => h('section', { class: 'card dupe' },
+    h('ul', { class: 'list' }, g.items.map((it, i) => h('li', { class: 'dupe-row' },
+      h('button', { class: 'row-main', onclick: () => go('item', { itemId: it.id, from: null }) },
+        rowLead(it, false),
+        h('span', { class: 'row-text' },
+          h('span', { class: 'row-title' }, it.title),
+          h('span', { class: 'row-sub' }, [itemSubtitle(it), `updated ${agoText(it.updated || Date.now())}`].filter(Boolean).join(' · '))),
+        i === 0 && h('span', { class: 'tag tag-keep' }, 'Newest'))))),
+    h('div', { class: 'row dupe-actions' },
+      h('button', { class: 'btn gold', onclick: async () => {
+        await mergeGroup(g); render(); await save();
+        toast(`Merged into “${g.items[0].title}” — the others are in Recently deleted`);
+      } }, 'Merge into newest'),
+      h('button', { class: 'btn ghost', onclick: async () => {
+        state.data.prefs.dupIgnore = [...(state.data.prefs.dupIgnore || []), g.key + '#' + g.items.map((x) => x.id).sort().join(',')];
+        render(); await save();
+      } }, 'Not the same')));
+  return h('div', { class: 'screen' },
+    topBar('Duplicates', iconBtn('back', 'Back', back), null, { large: true }),
+    h('div', { class: 'content' },
+      largeTitle('Duplicates', 'copy'),
+      groups.length
+        ? [h('p', { class: 'tap-hint left' }, 'Merging keeps the newest item, fills in anything it’s missing from the others, and keeps their old passwords in its history. Nothing is lost — the others go to Recently deleted for 30 days.'),
+           ...groups.map((g) => group(g))]
+        : h('div', { class: 'empty' }, h('p', { class: 'muted' }, 'No duplicates found. Nice and tidy.'))));
+};
+
+// ---------- Subscriptions ----------
+const SUB_EVERY = { week: ['Weekly', 52 / 12], fortnight: ['Fortnightly', 26 / 12], month: ['Monthly', 1], quarter: ['Every 3 months', 1 / 3], year: ['Yearly', 1 / 12] };
+const SUB_TYPES = (t) => !['passport', 'licence', 'medicare', 'taxid', 'wifi', 'note', 'card'].includes(t);
+const money = (n) => n.toLocaleString('en-AU', { style: 'currency', currency: 'AUD', minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+function monthlyCost(it) { return it.sub && it.sub.cost > 0 ? it.sub.cost * (SUB_EVERY[it.sub.every] || SUB_EVERY.month)[1] : 0; }
+function addPeriod(d, every) {
+  const x = new Date(d);
+  if (every === 'week') x.setDate(x.getDate() + 7);
+  else if (every === 'fortnight') x.setDate(x.getDate() + 14);
+  else if (every === 'quarter') x.setMonth(x.getMonth() + 3);
+  else if (every === 'year') x.setFullYear(x.getFullYear() + 1);
+  else x.setMonth(x.getMonth() + 1);
+  return x;
+}
+/** The next renewal on or after today (the saved date rolls forward by itself) */
+function nextRenewal(it) {
+  if (!it.sub || !it.sub.next) return null;
+  let d = new Date(it.sub.next + 'T00:00:00');
+  if (isNaN(d)) return null;
+  const today0 = new Date(); today0.setHours(0, 0, 0, 0);
+  for (let i = 0; d < today0 && i < 600; i++) d = addPeriod(d, it.sub.every);
+  return d;
+}
+function renewInfo(it) {
+  const d = nextRenewal(it);
+  if (!d) return null;
+  const days = Math.round((d - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  const text = days === 0 ? 'Renews today' : days === 1 ? 'Renews tomorrow' : days <= 14 ? `Renews in ${days} days` : `Renews ${d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}`;
+  return { days, text };
+}
+function renewTag(it) {
+  const r = renewInfo(it);
+  return r && h('span', { class: `tag ${r.days <= 7 ? 'tag-soon' : 'tag-plain'}` }, r.text);
+}
+function subEditor(d) {
+  const sub = d.sub || {};
+  const open = !!d.sub;
+  const cost = h('input', { class: 'input', id: 'sub-cost', type: 'text', inputmode: 'decimal', placeholder: '0.00', value: sub.cost || '', autocomplete: 'off' });
+  const every = h('select', { class: 'input', id: 'sub-every' }, Object.entries(SUB_EVERY).map(([k, [l]]) => h('option', { value: k, selected: (sub.every || 'month') === k }, l)));
+  const next = h('input', { class: 'input', id: 'sub-next', type: 'date', value: sub.next || '' });
+  const body = h('div', { class: 'sub-grid', hidden: !open },
+    h('label', { class: 'form-field' }, h('span', { class: 'field-label' }, 'Cost (A$)'), cost),
+    h('label', { class: 'form-field' }, h('span', { class: 'field-label' }, 'Paid'), every),
+    h('label', { class: 'form-field sub-wide' }, h('span', { class: 'field-label' }, 'Next payment'), next),
+    h('button', { type: 'button', class: 'btn link subtle sub-wide', onclick: () => { cost.value = ''; next.value = ''; body.hidden = true; toggle.hidden = false; } }, 'Stop tracking'));
+  const toggle = h('button', { type: 'button', class: 'btn link edit-fields', hidden: open, onclick: () => { body.hidden = false; toggle.hidden = true; setTimeout(() => cost.focus(), 30); } }, '+ Track cost and renewal date');
+  return h('div', { class: 'sub-edit' }, toggle, body);
+}
+function readSub(item) {
+  const c = document.getElementById('sub-cost');
+  if (!c) return;
+  const cost = parseFloat(String(c.value).replace(/[^0-9.]/g, ''));
+  if (cost > 0) item.sub = { cost: Math.round(cost * 100) / 100, every: document.getElementById('sub-every').value, next: document.getElementById('sub-next').value || '' };
+  else delete item.sub;
+}
+function subsTotal() {
+  return state.data.items.reduce((t, it) => t + monthlyCost(it), 0);
+}
+function subsView() {
+  const rows = state.data.items.filter((it) => it.sub && it.sub.cost > 0)
+    .sort((a, b) => (nextRenewal(a) || 8e15) - (nextRenewal(b) || 8e15));
+  const month = subsTotal();
+  return h('div', { class: 'screen' },
+    topBar('Subscriptions', iconBtn('back', 'Back', () => go('vault')), null, { large: true }),
+    h('div', { class: 'content' },
+      largeTitle('Subscriptions', 'tag'),
+      rows.length > 0 && h('div', { class: 'subs-total' },
+        h('div', {}, h('span', { class: 'cf-cap' }, 'Each month'), h('b', {}, money(month))),
+        h('div', {}, h('span', { class: 'cf-cap' }, 'Each year'), h('b', {}, money(month * 12))),
+        h('div', {}, h('span', { class: 'cf-cap' }, 'Tracked'), h('b', {}, rows.length))),
+      rows.length
+        ? [h('ul', { class: 'list' }, rows.map((it) => itemRow(it, { showCat: false, from: 'subs', price: true }))),
+           h('button', { class: 'btn outline', onclick: () => calendarReminders(rows) }, icon('recent', 'ico'), 'Add payment reminders to Calendar')]
+        : h('div', { class: 'empty-art' },
+            h('span', { class: 'empty-orb' }, catIcon('tag', 'ico empty-ico')),
+            h('p', { class: 'empty-title' }, 'Nothing tracked yet'),
+            h('p', { class: 'muted empty-tip' }, 'Open a login such as Netflix or your insurance, tap Edit, then “Track cost and renewal date”. Your monthly total shows here.'))));
+}
+
+// ---------- Backup reminder (for vaults kept only on this device) ----------
+function backupNudge() {
+  if (isDrive() || !state.account || state.account.id === 'sample' || state.data.items.length < 3) return null;
+  const p = state.data.prefs;
+  if (p.backupSnooze && Date.now() < p.backupSnooze) return null;
+  const last = p.lastBackup || p.since || Date.now();
+  const days = Math.floor((Date.now() - last) / 86400000);
+  if (days < 30) return null;
+  return h('div', { class: 'nudge' },
+    icon('shield', 'ico'),
+    h('span', { class: 'nudge-text' }, h('b', {}, p.lastBackup ? `Last backup ${days} days ago` : 'No backup yet'),
+      h('span', {}, 'Your vault is only on this phone. Keep a backup file somewhere safe.')),
+    h('span', { class: 'nudge-btns' },
+      h('button', { class: 'mini', onclick: exportBackup }, 'Back up'),
+      h('button', { class: 'mini ghost', onclick: async () => { p.backupSnooze = Date.now() + 7 * 86400000; render(); await save(); } }, 'Later')));
+}
+async function exportBackup() {
+  // vault + every attached photo/PDF, all still encrypted
+  const attachments = {};
+  try {
+    await withBusy('Preparing backup…', async () => {
+      for (const it of state.data.items) for (const id of attIdsOf(it)) {
+        attachments[id] = state.account.id === 'sample' ? memAtt.get(id) : await S.attGet(state.account.id, id, hint());
+      }
+    });
+  } catch { return toast('Could not fetch all files — check your connection', 'err'); }
+  download(`OY-backup-${today()}.oyvault`, JSON.stringify({ ...state.file, attachments }));
+  if (PREVIEW) return;
+  state.data.prefs.lastBackup = Date.now();
+  await save();
+  toast('Encrypted backup downloaded');
+  if (state.screen === 'vault') render();
+}
+
+// ---------- First-run tour ----------
+const TOUR = [
+  ['shield', 'Only you can open it', 'Everything is encrypted on this phone before it’s saved. Keep your recovery key safe — it’s the only way back in if you forget your master password.'],
+  ['copy', 'Tap to copy, swipe for more', 'Tap any detail to copy it — copies clear after a minute. Swipe left on an item to copy, star or delete it.'],
+  ['search', 'Pull down to search', 'Pull the home screen down to search everything. Press and hold an icon to rearrange, or to move folders into More.']
+];
+function showTour() {
+  let i = 0;
+  const art = h('span', { class: 'tour-art' }), title = h('h2', { class: 'tour-title' }), text = h('p', { class: 'muted' });
+  const dots = h('div', { class: 'tour-dots', 'aria-hidden': 'true' }, TOUR.map(() => h('span', {})));
+  const next = h('button', { class: 'btn gold' });
+  const draw = () => {
+    const [ic, t, x] = TOUR[i];
+    art.replaceChildren(icon(ic, 'ico'));
+    title.textContent = t; text.textContent = x;
+    [...dots.children].forEach((d, n) => d.classList.toggle('on', n === i));
+    next.textContent = i === TOUR.length - 1 ? 'Start using OY!' : 'Next';
+  };
+  const done = () => { try { localStorage.setItem('oy.toured', '1'); } catch {} };
+  const close = modal('', h('div', { class: 'tour', 'aria-live': 'polite' }, art, title, text, dots), (c) => [
+    h('button', { class: 'btn ghost', onclick: () => { done(); c(); } }, 'Skip'), next]);
+  next.onclick = () => { if (i < TOUR.length - 1) { i++; draw(); } else { done(); close(); } };
+  draw();
+}
+
+// ---------- Large titles (iOS style): the title shrinks into the bar as you scroll ----------
+function largeTitle(text, ic) {
+  return h('h1', { class: 'large-title' }, ic ? (BOLD[ic] ? catIcon(ic, 'ico lt-ico') : icon(ic, 'ico lt-ico')) : null, h('span', {}, text));
+}
+addEventListener('scroll', () => document.body.classList.toggle('title-up', scrollY > 40), { passive: true });
+
 // ---------- Import passwords from a CSV export ----------
 function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
@@ -2043,7 +2333,7 @@ function csvToLogins(text) {
     if (!title) { try { title = new URL(/^https?:/i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, ''); } catch { title = user || 'Login'; } }
     const fields = {};
     if (url) fields.url = url; if (user) fields.username = user; if (pw) fields.password = pw; if (g(ci.notes)) fields.notes = r[ci.notes];
-    out.push({ id: uid(), type: 'login', title, fav: false, fields, files: [], updated: Date.now() });
+    out.push({ id: uid(), type: 'login', title, fav: false, fields, files: [], updated: Date.now(), created: Date.now() });
   }
   return out;
 }
@@ -2075,6 +2365,16 @@ function calendarReminders(items) {
   const esc = (t) => String(t).replace(/[\\;,]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
   const now = new Date();
   const ev = items.map((it) => {
+    const rn = nextRenewal(it);
+    if (rn && !expiryOf(it)) {                    // a subscription: a reminder 2 days before each payment
+      const day = new Date(rn.getFullYear(), rn.getMonth(), rn.getDate() - 2);
+      const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+      const rule = { week: 'FREQ=WEEKLY', fortnight: 'FREQ=WEEKLY;INTERVAL=2', month: 'FREQ=MONTHLY', quarter: 'FREQ=MONTHLY;INTERVAL=3', year: 'FREQ=YEARLY' }[it.sub.every] || 'FREQ=MONTHLY';
+      return ['BEGIN:VEVENT', `UID:oy-sub-${it.id}@oy`, `DTSTAMP:${ymd(now)}T000000Z`,
+        `DTSTART;VALUE=DATE:${ymd(day)}`, `DTEND;VALUE=DATE:${ymd(next)}`, `RRULE:${rule}`,
+        `SUMMARY:${esc(`${it.title} payment in 2 days`)}`, `DESCRIPTION:${esc(`${money(it.sub.cost)} ${(SUB_EVERY[it.sub.every] || SUB_EVERY.month)[0].toLowerCase()}. (Reminder from OY!)`)}`,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(`${it.title} payment soon`)}`, 'TRIGGER:PT9H', 'END:VALARM', 'END:VEVENT'].join('\r\n');
+    }
     const e = expiryOf(it);
     if (!e) return null;
     let day = new Date(e.date.getFullYear(), e.date.getMonth(), e.date.getDate() - 30);
@@ -2090,7 +2390,7 @@ function calendarReminders(items) {
   if (!ev.length) return toast('No expiry dates to remind you about', 'err');
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OY//Only You//EN', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n');
   if (PREVIEW) return toast('Calendar reminders work in the real app');
-  download(ev.length === 1 ? `Renew ${items[0].title}.ics` : 'OY renewal reminders.ics', ics, 'text/calendar');
+  download(ev.length === 1 ? `${items[0].title} reminder.ics` : 'OY reminders.ics', ics, 'text/calendar');
   toast(ev.length === 1 ? 'Opening Calendar — tap Add' : `Opening Calendar — ${ev.length} reminders`);
 }
 
@@ -2193,7 +2493,26 @@ function health(it) {
   if (reused) return { level: 'bad', label: 'Reused', note: 'This password is used somewhere else too' };
   if (s <= 1) return { level: 'bad', label: 'Weak', note: 'Easy to guess — generate a new one' };
   if (s === 2) return { level: 'mid', label: 'Okay', note: 'Could be stronger' };
+  const age = pwAgeDays(it);
+  if (age !== null && age > (importantLogin(it) ? 365 : 3 * 365)) return { level: 'mid', label: 'Old', note: `Not changed for ${agoText(it.pwAt).replace(' ago', '')} — time for a new one` };
   return { level: 'good', label: 'Strong', note: 'Hard to guess' };
+}
+// Banks, email and government logins matter most, so they are flagged as old sooner
+function importantLogin(it) {
+  if (['bank', 'email'].includes(it.type)) return true;
+  const d = siteDomain(it) || '';
+  return !!bankDomain(it.title) || /(\.gov\.au|mail\.google\.com|icloud\.com|apple\.com|outlook\.com|paypal\.com)$/.test(d);
+}
+function pwAgeDays(it) { return it.pwAt ? Math.floor((Date.now() - it.pwAt) / 86400000) : null; }
+function agoText(ts) {
+  const days = Math.floor((Date.now() - ts) / 86400000);
+  if (days < 1) return 'today';
+  if (days < 2) return 'yesterday';
+  if (days < 31) return `${days} days ago`;
+  const months = Math.floor(days / 30.44);
+  if (months < 12) return `${months} month${months === 1 ? '' : 's'} ago`;
+  const years = Math.floor(days / 365.25);
+  return years === 1 ? (months >= 18 ? 'over a year ago' : 'a year ago') : `${years} years ago`;
 }
 function healthRing(it, withLabel = false) {
   const hl = health(it);
@@ -2218,25 +2537,69 @@ function chip() {
   s.innerHTML = '<svg viewBox="0 0 40 30" aria-hidden="true"><rect x="1" y="1" width="38" height="28" rx="6" fill="url(#oyChip)"/><path d="M1 11h11v8H1M39 11H28v8h11M14 1v8c0 2 1 3 3 3h6c2 0 3-1 3-3V1M14 29v-8c0-2 1-3 3-3h6c2 0 3 1 3 3v8" fill="none" stroke="#7a5c18" stroke-width="1.2" opacity=".6"/></svg>';
   return s;
 }
+// Card colours by bank (just colours — no bank logos are drawn)
+const BANK_LOOK = {
+  'commbank.com.au': ['#FFCC00', '#E0A800', '#111'], 'nab.com.au': ['#1D1D1D', '#3A0A0A', '#fff'], 'anz.com.au': ['#007DBA', '#004165', '#fff'],
+  'westpac.com.au': ['#D5002B', '#7A0019', '#fff'], 'ing.com.au': ['#FF6200', '#C24A00', '#fff'], 'macquarie.com.au': ['#2B2B2B', '#0B0B0B', '#fff'],
+  'stgeorge.com.au': ['#E2001A', '#8E0010', '#fff'], 'bendigobank.com.au': ['#8A1538', '#4E0B1F', '#fff'], 'ubank.com.au': ['#3C3CFF', '#1B1B8C', '#fff'],
+  'up.com.au': ['#FF7A64', '#2A2A4A', '#fff'], 'greatsouthernbank.com.au': ['#00857C', '#004D48', '#fff'], 'bankwest.com.au': ['#FFD100', '#1C1C1C', '#111'],
+  'suncorp.com.au': ['#00A59B', '#005E58', '#fff'], 'americanexpress.com': ['#2E77BB', '#163E69', '#fff'], 'hsbc.com.au': ['#DB0011', '#5A0007', '#fff'],
+  'bankofmelbourne.com.au': ['#5A2D82', '#2E1745', '#fff'], 'boq.com.au': ['#00467F', '#00284A', '#fff'], 'citibank.com.au': ['#056DAE', '#003B65', '#fff'],
+  'latitudefinancial.com.au': ['#0046AA', '#001E4D', '#fff'], 'revolut.com': ['#191C1F', '#3D4148', '#fff'], 'wise.com': ['#9FE870', '#163300', '#163300']
+};
+const BANK_NAME = { 'commbank.com.au': 'CommBank', 'nab.com.au': 'NAB', 'anz.com.au': 'ANZ', 'westpac.com.au': 'Westpac', 'ing.com.au': 'ING',
+  'macquarie.com.au': 'Macquarie', 'stgeorge.com.au': 'St.George', 'bendigobank.com.au': 'Bendigo', 'ubank.com.au': 'ubank', 'up.com.au': 'Up',
+  'greatsouthernbank.com.au': 'Great Southern Bank', 'bankwest.com.au': 'Bankwest', 'suncorp.com.au': 'Suncorp', 'americanexpress.com': 'American Express',
+  'hsbc.com.au': 'HSBC', 'bankofmelbourne.com.au': 'Bank of Melbourne', 'boq.com.au': 'BOQ', 'citibank.com.au': 'Citi', 'latitudefinancial.com.au': 'Latitude',
+  'revolut.com': 'Revolut', 'wise.com': 'Wise' };
+function contactless() {
+  const s = document.createElement('span');
+  s.className = 'cf-wave';
+  s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 7.5c1.2 1.3 1.8 2.8 1.8 4.5S9.2 15.2 8 16.5"/><path d="M11.5 5c1.9 2 2.8 4.4 2.8 7s-.9 5-2.8 7"/><path d="M15 2.8c2.5 2.6 3.8 5.7 3.8 9.2s-1.3 6.6-3.8 9.2"/></svg>';
+  return s;
+}
 function cardFace(it) {
   ensureIconDefs();
   const f = it.fields;
   const digits = String(f.number || '').replace(/\D/g, '');
   const last4 = digits.slice(-4) || '••••';
+  const net = cardNetwork(digits);
+  const bank = bankDomain([it.title, f.notes, f.holder].filter(Boolean).join(' '));
+  const look = BANK_LOOK[bank];
   const hue = AVATAR_HUES[hashStr(it.title.toLowerCase()) % AVATAR_HUES.length];
-  const numEl = h('span', { class: 'cf-number' }, `•••• •••• •••• ${last4}`);
-  let shown = false;
-  const face = h('button', { class: 'card-face', style: `--h:${hue}`, 'aria-label': 'Card — tap to show the full number', onclick: () => {
-    if (!digits) return;
-    shown = !shown;
-    numEl.textContent = shown ? digits.replace(/(.{4})/g, '$1 ').trim() : `•••• •••• •••• ${last4}`;
-  } },
-    h('span', { class: 'cf-top' }, h('span', { class: 'cf-name' }, it.title), h('span', { class: 'cf-net' }, cardNetwork(digits))),
+  const style = look ? `--c1:${look[0]};--c2:${look[1]};--ink:${look[2]}` : `--h:${hue}`;
+  const masked = digits.length === 15 ? `•••• •••••• •${last4}` : `•••• •••• •••• ${last4}`;
+  const full = digits.length === 15 ? digits.replace(/^(\d{4})(\d{6})(\d{5})$/, '$1 $2 $3') : digits.replace(/(.{4})/g, '$1 ').trim();
+  const numEl = h('span', { class: 'cf-number' }, masked);
+  const cvvEl = h('span', { class: 'cf-cvv-val' }, f.cvv ? '•••' : '—');
+  let shown = false, flipped = false;
+  const front = h('div', { class: 'cf-side cf-front' },
+    h('span', { class: 'cf-top' }, h('span', { class: 'cf-name' }, BANK_NAME[bank] || it.title), contactless()),
     chip(), numEl,
     h('span', { class: 'cf-bottom' },
       h('span', { class: 'cf-holder' }, h('span', { class: 'cf-cap' }, 'Card holder'), f.holder || '—'),
-      h('span', { class: 'cf-exp' }, h('span', { class: 'cf-cap' }, 'Expires'), f.expiry || '—')));
-  return h('div', { class: 'face-wrap' }, face, digits && h('p', { class: 'face-hint' }, 'Tap the card to show the full number'));
+      h('span', { class: 'cf-exp' }, h('span', { class: 'cf-cap' }, 'Expires'), f.expiry || '—'),
+      net && h('span', { class: `cf-net net-${net.toLowerCase()}` }, net === 'Mastercard' ? 'mastercard' : net)));
+  const back = h('div', { class: 'cf-side cf-back', 'aria-hidden': 'true' },
+    h('span', { class: 'cf-stripe' }),
+    h('span', { class: 'cf-sig' }, h('span', { class: 'cf-sig-lines' }), h('span', { class: 'cf-cvv' }, h('span', { class: 'cf-cap' }, 'CVV'), cvvEl)),
+    h('span', { class: 'cf-back-note' }, it.title));
+  const card = h('div', { class: `card-face ${look ? 'branded' : ''}`, style, role: 'button', tabindex: '0', 'aria-label': `${it.title} card — tap to turn it over` });
+  card.append(h('div', { class: 'cf-inner' }, front, back));
+  const flip = () => {
+    flipped = !flipped; card.classList.toggle('flipped', flipped);
+    front.setAttribute('aria-hidden', String(flipped)); back.setAttribute('aria-hidden', String(!flipped));
+  };
+  card.onclick = flip;
+  card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } };
+  const showBtn = h('button', { class: 'mini', onclick: () => {
+    shown = !shown;
+    numEl.textContent = shown && digits ? full : masked;
+    cvvEl.textContent = f.cvv ? (shown ? f.cvv : '•••') : '—';
+    showBtn.textContent = shown ? 'Hide numbers' : 'Show numbers';
+  } }, 'Show numbers');
+  return h('div', { class: 'face-wrap' }, card,
+    h('div', { class: 'face-btns' }, (digits || f.cvv) && showBtn, h('button', { class: 'mini', onclick: flip }, '↻ Turn over')));
 }
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
 // The real document (photo, or PDF page 1) when there is one; otherwise the drawn ID card
@@ -2431,18 +2794,20 @@ function rowLead(it, showCat) {
   return logoEl(it, plain);
 }
 
-function itemRow(it, { showCat = false, from = null } = {}) {
+function itemRow(it, { showCat = false, from = null, price = false } = {}) {
   const pk = passwordKey(it);
   const pw = pk && it.fields[pk];
-  const quick = ['login', 'email', 'wifi'].includes(it.type) ? pw : null;
+  const quick = !price && ['login', 'email', 'wifi'].includes(it.type) ? pw : null;
   let dragged = false;
   const front = h('div', { class: 'row-front' },
     h('button', { class: 'row-main', onclick: () => { if (dragged) return; go('item', { itemId: it.id, from }); } },
       rowLead(it, showCat),
       h('span', { class: 'row-text' },
         h('span', { class: 'row-title' }, it.title, it.fav ? h('span', { class: 'star' }, ' ★') : null),
-        h('span', { class: 'row-sub' }, showCat ? [typeDef(it.type).label, itemSubtitle(it)].filter(Boolean).join(' · ') : itemSubtitle(it))),
-      h('span', { class: 'row-badges' }, expiryTag(it), healthRing(it),
+        h('span', { class: `row-sub ${price && (renewInfo(it) || {}).days <= 7 ? 'soon' : ''}` }, price ? ((renewInfo(it) || {}).text || (SUB_EVERY[it.sub.every] || SUB_EVERY.month)[0])
+          : showCat ? [typeDef(it.type).label, itemSubtitle(it)].filter(Boolean).join(' · ') : itemSubtitle(it))),
+      h('span', { class: 'row-badges' }, price && it.sub ? [h('span', { class: 'row-price' }, money(it.sub.cost), h('small', {}, `/${({ week: 'wk', fortnight: 'fn', month: 'mth', quarter: 'qtr', year: 'yr' })[it.sub.every] || 'mth'}`))] : null,
+        expiryTag(it), price ? null : healthRing(it),
         it.files && it.files.length ? h('span', { class: 'row-att', title: 'Has files' }, icon('attach', 'ico ico-sm'), it.files.length) : null)),
     quick && h('button', { class: 'icon-btn copy-btn', 'aria-label': 'Copy password', onclick: () => { if (!dragged) copy(quick, 'Password copied'); } }, 'Copy'));
   const act = (cls, ic, label, fn) => h('button', { class: `swipe-act ${cls}`, 'aria-label': label, onclick: (e) => { e.stopPropagation(); fn(); } },
@@ -2536,9 +2901,9 @@ function specialView(k) {
   };
   drawList();
   return h('div', { class: 'screen' },
-    topBar(SPECIAL[k], iconBtn('back', 'Back', () => go('vault', { query: '' })), null),
+    topBar(SPECIAL[k], iconBtn('back', 'Back', () => go('vault', { query: '' })), null, { large: true }),
     h('div', { class: 'content' },
-      h('div', { class: 'cat-hero' }, catIcon(k, 'ico ico-hero')),
+      largeTitle(SPECIAL[k], k),
       k === 'all' && items.length > 0 && healthCard(items, 'all'),
       k === 'all' && items.length > 0 && h('input', { class: 'input search', id: 'all-search', type: 'search', placeholder: 'Search everything', value: state.query || '', autocomplete: 'off',
         oninput: (e) => { state.query = e.target.value; drawList(); } }),
@@ -2572,6 +2937,8 @@ VIEWS.item = () => {
       side.push(h('a', { class: 'eye-btn', href, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open website', onclick: (e) => e.stopPropagation() }, icon('external', 'ico')));
     }
     const hl = k === passwordKey(it) ? healthRing(it, true) : null;
+    const age = k === passwordKey(it) && it.pwAt ? h('span', { class: 'pw-age' }, it.pwGuess
+      ? `Saved here ${new Date(it.pwAt).toLocaleDateString('en-AU', { month: 'short', year: 'numeric' })}` : `Changed ${agoText(it.pwAt)}`) : null;
     const row = h('div', { class: 'field tap', role: 'button', tabindex: '0', 'aria-label': `Copy ${name}`,
       onclick: async () => {
         await copy(v, `${name} copied`);
@@ -2579,7 +2946,7 @@ VIEWS.item = () => {
         setTimeout(() => row.classList.remove('copied'), 1400);
       },
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } } },
-      h('div', { class: 'field-label' }, name, hl),
+      h('div', { class: 'field-label' }, name, hl, age),
       h('div', { class: 'field-body' }, valEl, h('div', { class: 'field-actions' }, side, h('span', { class: 'copy-mark', 'aria-hidden': 'true' }, icon('copy', 'ico ico-copy'), icon('check', 'ico ico-check')))));
     return row;
   }).filter(Boolean);
@@ -2601,6 +2968,10 @@ VIEWS.item = () => {
       !(def.files && it.mode === 'files') &&
         h('div', { class: 'card' }, fieldRows.length ? fieldRows : h('p', { class: 'muted pad' }, 'No details yet.')),
       !(def.files && it.mode === 'files') && fieldRows.length > 0 && h('p', { class: 'tap-hint' }, 'Tap any detail to copy it'),
+      it.sub && it.sub.cost > 0 && h('section', { class: 'card sub-box' },
+        h('div', {}, h('span', { class: 'cf-cap' }, 'Subscription'), h('b', {}, `${money(it.sub.cost)} `, h('span', { class: 'muted' }, (SUB_EVERY[it.sub.every] || SUB_EVERY.month)[0].toLowerCase()))),
+        renewTag(it),
+        nextRenewal(it) && h('button', { class: 'mini', onclick: () => calendarReminders([it]) }, 'Remind me')),
       (it.history || []).length > 0 && historyBlock(it),
       expiryOf(it) && h('button', { class: 'btn outline', onclick: () => calendarReminders([it]) }, icon('recent', 'ico'), 'Add renewal reminder to Calendar'),
       h('button', { class: 'btn danger-outline', onclick: async () => {
@@ -2623,21 +2994,27 @@ VIEWS.edit = () => {
       control.value = d.fields[k] || '';
       inputs[k] = control;
     } else if (secret) {
-      const p = passwordInput({ id: `f-${k}`, placeholder: label, value: d.fields[k] || '', autocomplete: 'off' });
+      const p = passwordInput({ id: `f-${k}`, placeholder: label, value: d.fields[k] || '', autocomplete: (d.type === 'card' && CC_AUTO[k]) || 'off' });
       inputs[k] = p.input;
       const isPw = k === 'password' && d.type !== 'rewards';
       const extra = isPw ? [h('button', { type: 'button', class: 'mini', onclick: () => openGenerator((pw) => { p.input.value = pw; p.input.type = 'text'; p.input.dispatchEvent(new Event('input')); }) }, 'Generate')] : [];
       control = h('div', {}, h('div', { class: 'with-btn' }, p.el, ...extra), isPw ? strengthBar(p.input) : null);
       if (isPw) setTimeout(() => p.input.dispatchEvent(new Event('input')));
     } else {
-      control = h('input', { class: 'input', id: `f-${k}`, placeholder: label, value: d.fields[k] || '', autocomplete: 'off',
+      control = h('input', { class: 'input', id: `f-${k}`, placeholder: label, value: d.fields[k] || '', autocomplete: (d.type === 'card' && CC_AUTO[k]) || 'off',
         inputmode: ['bsb', 'abn', 'acn', 'memberNumber'].includes(k) ? 'numeric' : null,
         type: 'text', autocapitalize: ['url', 'address', 'username'].includes(k) ? 'off' : null,
         ...(k === 'url' ? { inputmode: 'url' } : k === 'address' ? { inputmode: 'email' } : {}) });
       inputs[k] = control;
     }
+    if ((state.scanned || []).includes(k)) (inputs[k] || control).classList.add('scanned');
     return h('label', { class: 'form-field' }, h('span', { class: 'field-label' }, label.replace(/ \(.*\)$/, '')), control);
   });
+  state.scanned = null;
+  const keep = () => { d.title = title.value; for (const [k, el] of Object.entries(inputs)) d.fields[k] = el.value; };
+  const sc = SC.SCANNERS[d.type];
+  const scanBtn = sc && !(def.files && d.mode === 'files') && h('button', { type: 'button', class: 'scan-btn', onclick: () => { keep(); scanInto(d); } },
+    icon('camera', 'ico'), h('span', {}, h('b', {}, `Scan your ${sc.what}`), h('span', {}, 'Fills in the details from a photo. Read on this phone — never uploaded.')));
   const submit = async (e) => {
     e.preventDefault();
     const t = title.value.trim();
@@ -2649,7 +3026,11 @@ VIEWS.edit = () => {
     for (const id of d._removed || []) await attRemove(id).catch(() => {});
     const before = findItem(d.id);
     const item = { ...d, title: t, fields, files: d.files || [], updated: Date.now() };
+    if (!item.created) item.created = Date.now();
+    readSub(item);
     if (before) item.history = recordHistory(before, fields, itemFields(before));
+    const pk = passwordKey(item);
+    if (pk && fields[pk] && (!before || before.fields[pk] !== fields[pk])) { item.pwAt = Date.now(); delete item.pwGuess; }
     if (before && (item.history || []).some((x) => x.at > Date.now() - 2000 && x.k === passwordKey(before))) delete item.pwned;
     delete item._added; delete item._removed;
     const idx = state.data.items.findIndex((x) => x.id === item.id);
@@ -2672,6 +3053,7 @@ VIEWS.edit = () => {
         for (const [k, el] of Object.entries(inputs)) d.fields[k] = el.value;
         d.mode = m; render();
       }),
+      scanBtn,
       h('label', { class: 'form-field' }, h('span', { class: 'field-label' }, 'Name'), title),
       logoPicker(d, () => { d.title = title.value; for (const [k, el] of Object.entries(inputs)) d.fields[k] = el.value; }),
       !(def.files && d.mode === 'files') && fieldEls,
@@ -2681,8 +3063,55 @@ VIEWS.edit = () => {
         fieldEditor(d, () => render());
       } }, '+ Add, edit or delete fields'),
       def.files && draftAttachments(d),
+      SUB_TYPES(d.type) && subEditor(d),
       h('button', { class: 'btn gold big', type: 'submit' }, 'Save')));
 };
+const CC_AUTO = { number: 'cc-number', cvv: 'cc-csc', expiry: 'cc-exp', holder: 'cc-name' };
+// Take a photo (or choose one), read it on the phone and fill in the empty details
+async function scanInto(d) {
+  const file = await new Promise((res) => {
+    const inp = h('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: () => { res(inp.files[0]); inp.remove(); } });
+    document.body.append(inp); inp.click();
+  });
+  if (!file) return;
+  const msg = h('p', {}, 'Reading…'), fill = h('span', {});
+  const o = h('div', { class: 'busy scan-busy' }, h('div', { class: 'spinner' }), msg, h('div', { class: 'scan-bar' }, fill));
+  document.body.append(o);
+  let found;
+  try {
+    found = await SC.scanPhoto(d.type, file, (f, m) => { msg.textContent = m; fill.style.width = `${Math.round(f * 100)}%`; });
+  } catch (e) {
+    console.warn(e); o.remove();
+    return toast('Couldn’t read that photo on this phone', 'err');
+  }
+  const keys = new Set(itemFields(d).map(([k]) => k));
+  const filled = [];
+  for (const [k, v] of Object.entries(found)) {
+    if (!v || !keys.has(k) || String(d.fields[k] || '').trim()) continue;
+    d.fields[k] = v; filled.push(k);
+  }
+  if (!String(d.title || '').trim() && filled.includes(SC.SCANNERS[d.type].need)) {
+    const f = d.fields, digits = String(f.number || '').replace(/\D/g, '');
+    const bank = BANK_NAME[bankDomain(String(found._text || '').replace(/\n/g, ' '))];
+    d.title = d.type === 'card' ? [bank, ({ VISA: 'Visa', AMEX: 'Amex' })[cardNetwork(digits)] || cardNetwork(digits) || 'card'].filter(Boolean).join(' ')
+      : d.type === 'licence' ? `${f.state ? f.state + ' ' : ''}driver licence`
+      : d.type === 'passport' ? `${f.nationality ? f.nationality + ' ' : ''}passport` : 'Medicare card';
+  }
+  if (typeDef(d.type).files) {                  // keep the photo too: it shows as the card's picture
+    try {
+      const prep = await prepareFile(file);
+      const att = { id: uid(), name: prep.name, type: prep.type, size: prep.bytes.length, added: Date.now() };
+      await attSave(att.id, prep.bytes);
+      d.files = d.files || []; d._added = d._added || [];
+      d.files.push(att); d._added.push(att.id);
+    } catch (e) { console.warn(e); }
+    d.mode = 'details';
+  }
+  o.remove();
+  state.scanned = filled;
+  render();
+  toast(filled.length ? `Filled in ${filled.length} detail${filled.length > 1 ? 's' : ''} — please check them` : 'Couldn’t pick out the details. Try again in good light, with the card filling the photo.', filled.length ? '' : 'err');
+}
 const EXAMPLE_NAMES = { login: 'Netflix', email: 'Personal Gmail', passport: 'My passport', medicare: 'Family Medicare', card: 'CommBank Visa',
   bank: 'Everyday account', rewards: 'Flybuys', licence: 'NSW driver licence', taxid: 'My TFN', wifi: 'Home Wi‑Fi', note: 'Locker code', document: 'Birth certificate' };
 
@@ -2748,20 +3177,6 @@ VIEWS.settings = () => {
     state.recoveryKey = rk; go('recovery');
   };
 
-  const exportBackup = async () => {
-    // vault + every attached photo/PDF, all still encrypted
-    const attachments = {};
-    try {
-      await withBusy('Preparing backup…', async () => {
-        for (const it of state.data.items) for (const id of attIdsOf(it)) {
-          attachments[id] = state.account.id === 'sample' ? memAtt.get(id) : await S.attGet(state.account.id, id, hint());
-        }
-      });
-    } catch { return toast('Could not fetch all files — check your connection', 'err'); }
-    download(`OY-backup-${today()}.oyvault`, JSON.stringify({ ...state.file, attachments }));
-    if (!PREVIEW) toast('Encrypted backup downloaded');
-  };
-
   const removeFromDevice = async () => {
     if (!(await confirmBox('Remove from this device?', isDrive()
       ? 'The copy on this phone or computer will be removed. Your vault stays safe in your Google Drive.'
@@ -2774,13 +3189,19 @@ VIEWS.settings = () => {
     go('welcome'); toast('Removed from this device');
   };
 
+  const switchRow = (label, sub, on, onToggle) => {
+    const sw = h('button', { class: `switch ${on ? 'on' : ''}`, role: 'switch', 'aria-checked': String(on), 'aria-label': label, onclick: onToggle }, h('span', { class: 'knob' }));
+    return h('div', { class: 'setting-row static' }, h('span', {}, h('span', { class: 'setting-label' }, label), h('span', { class: 'setting-sub' }, sub)), sw);
+  };
+  const leaveOn = prefs.lockOnLeave !== false;
   const section = (title, ...rows) => h('section', { class: 'card' }, h('h2', { class: 'section-title' }, title), ...rows);
   const rowBtn = (label, sub, onclick, cls = '') => h('button', { class: `setting-row ${cls}`, onclick },
     h('span', {}, h('span', { class: 'setting-label' }, label), sub && h('span', { class: 'setting-sub' }, sub)), h('span', { class: 'chev' }, '›'));
 
   return h('div', { class: 'screen' },
-    topBar('Settings', iconBtn('back', 'Back', () => go('vault')), null),
+    topBar('Settings', iconBtn('back', 'Back', () => go('vault')), null, { large: true }),
     h('div', { class: 'content stack' },
+      largeTitle('Settings', null),
       section('Account',
         h('div', { class: 'setting-row static' }, h('span', {},
           h('span', { class: 'setting-label' }, isDrive() ? state.account.email : 'This device only'),
@@ -2806,7 +3227,11 @@ VIEWS.settings = () => {
         return h('div', { class: 'setting-row static' },
           h('span', {}, h('span', { class: 'setting-label' }, 'Show website & bank logos'),
             h('span', { class: 'setting-sub' }, 'Asks each website or bank for its own logo. They can see a logo was requested, but never your details.')), sw);
-      })()),
+      })(),
+        h('div', { class: 'setting-row static appearance-row' }, h('span', { class: 'setting-label' }, 'Text size'),
+          h('div', { class: 'seg seg-sm', role: 'radiogroup', 'aria-label': 'Text size' },
+            TEXT_SIZES.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(savedText() === v),
+              class: `seg-opt ${savedText() === v ? 'on' : ''}`, onclick: () => { setText(v); render(); } }, l))))),
       section('Theme', themeDropdown(),
         h('div', { class: 'setting-row static appearance-row' }, h('span', { class: 'setting-label' }, 'Appearance'),
           h('div', { class: 'seg seg-sm', role: 'radiogroup', 'aria-label': 'Appearance' },
@@ -2819,14 +3244,19 @@ VIEWS.settings = () => {
         rowBtn('Change master password', null, changePw),
         rowBtn('New recovery key', 'Use if you lost the old one', newRecovery),
         rowBtn('Emergency kit', 'A printable sheet so family can get in if they ever need to', () => go('kit')),
-        h('label', { class: 'setting-row static' }, h('span', { class: 'setting-label' }, 'Auto-lock after'), lockSel)),
+        switchRow('Lock when I leave the app', 'Locks as soon as you switch apps or lock your phone', leaveOn, async () => { prefs.lockOnLeave = !leaveOn; render(); await save(); }),
+        h('label', { class: 'setting-row static' }, h('span', { class: 'setting-label' }, leaveOn ? 'While open, lock after' : 'Auto-lock after'), lockSel)),
+      section('Tidy up',
+        rowBtn('Find duplicates', (() => { const n = findDuplicates().length; return n ? `${n} possible duplicate${n > 1 ? 's' : ''}` : 'None right now'; })(), () => go('dupes', { dupesBack: { screen: 'settings' } })),
+        rowBtn('Subscriptions', subsTotal() ? `${money(subsTotal())} a month` : 'Track what you pay for each month', () => go('category', { category: 'subs', from: null }))),
       section('Backup',
         rowBtn('Recently deleted', `${(state.data.bin || []).length} item${(state.data.bin || []).length === 1 ? '' : 's'} · kept for ${BIN_DAYS} days`, () => go('bin')),
         rowBtn('Import passwords', 'From iPhone Passwords, Chrome, Bitwarden, 1Password or LastPass (CSV file)', importCsv),
-        rowBtn('Export encrypted backup', 'Opens only with your master password', exportBackup),
+        rowBtn('Export encrypted backup', state.data.prefs.lastBackup ? `Last backup ${agoText(state.data.prefs.lastBackup)} · opens only with your master password` : 'Opens only with your master password', exportBackup),
         rowBtn('Restore from backup', 'Replaces what is in your vault now', () => restoreBackup({ replacingCurrent: true }))),
+      section('Help', rowBtn('Quick tour', 'Three tips for getting around', showTour)),
       section('This device',
-        rowBtn('Lock now', null, () => lock('Locked')),
+        rowBtn('Lock now', null, () => { clearClipboard(true); lock('Locked'); }),
         rowBtn('Remove vault from this device', null, removeFromDevice, 'danger-text')),
       h('p', { class: 'note center' }, 'OY! v1.0 · AES‑256 encryption on your device')));
 };
@@ -2839,6 +3269,7 @@ if (PREVIEW) document.body.classList.add('preview');
 applyTheme(savedTheme());
 applyIconStyle(savedIconStyle());
 applyGlass(savedGlass());
+applyText(savedText());
 document.body.prepend(h('div', { class: 'glow-backdrop', 'aria-hidden': 'true' }, h('span', { class: 'blob b1' }), h('span', { class: 'blob b2' }), h('span', { class: 'blob b3' })));
 render();
 boot();

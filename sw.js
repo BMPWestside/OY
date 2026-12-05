@@ -1,7 +1,7 @@
 // OY! service worker: caches the app's own files so it opens offline.
 // It never caches vault data or anything from Google.
-const CACHE = 'oy-v22';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'crypto.js', 'store.js', 'config.js', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'oy-v23';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'crypto.js', 'store.js', 'scan.js', 'config.js', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
