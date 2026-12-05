@@ -1924,7 +1924,8 @@ VIEWS.category = () => {
       largeTitle(def.label, typeIcon(k)),
       rows.length > 0 && healthCard(rows, k),
       rows.length
-        ? h('ul', { class: 'list' }, rows.map((it) => itemRow(it)))
+        ? (k === 'passport' ? h('div', { class: `pp-shelf ${rows.length === 1 ? 'one' : ''}` }, rows.map((it) => passportCover(it, () => go('item', { itemId: it.id, from: null }))))
+          : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
         : emptyState(k, def.label, add),
       null),
     h('button', { class: 'fab', 'aria-label': `Add ${def.one}`, onclick: add }, icon('plus', 'ico ico-fab')));
@@ -2644,22 +2645,28 @@ const PP_CREST = '<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" s
 const PP_CHIP = '<svg viewBox="0 0 40 26" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="2" width="36" height="22" rx="3"/><circle cx="20" cy="13" r="6"/></svg>';
 function svgEl(markup, cls) { const s = document.createElement('span'); s.className = cls; s.innerHTML = markup; return s; }
 
+function ppName(it) { return String(it.fields.fullName || it.title).trim(); }
+// The closed navy cover (used in the Passports folder)
+function passportCover(it, onclick) {
+  const f = it.fields;
+  const [country] = ppCountry(f.nationality);
+  const e = expiryOf(it);
+  const name = ppName(it);
+  return h('button', { class: 'pp-cover', onclick, 'aria-label': `${it.title}, ${name}${e ? (e.status === 'expired' ? ', expired' : e.status === 'soon' ? ', expiring soon' : ', valid') : ''} — open` },
+    h('span', { class: `pp-dot ${e ? e.status : 'none'}` }), svgEl(PP_CREST, 'pp-crest'),
+    h('span', { class: 'pp-country' }, country === 'PASSPORT' ? '' : country),
+    h('span', { class: 'pp-word' }, 'PASSPORT'), svgEl(PP_CHIP, 'pp-chip'),
+    h('span', { class: 'pp-holder' }, name.toUpperCase()));
+}
+// The photo page (shown when a passport is opened)
 function passportBook(it) {
   const f = it.fields;
   const [country, code] = ppCountry(f.nationality);
   const e = expiryOf(it);
-  const name = String(f.fullName || it.title).trim();
+  const name = ppName(it);
   const parts = name.split(/\s+/);
   const family = parts.length > 1 ? parts[parts.length - 1] : name;
   const given = parts.length > 1 ? parts.slice(0, -1).join(' ') : '';
-  const open = state.ppOpen === it.id;
-  const dot = h('span', { class: `pp-dot ${e ? e.status : 'none'}`, title: e ? (e.status === 'ok' ? 'Valid' : e.status === 'soon' ? 'Expiring soon' : 'Expired') : '' });
-  const cover = h('button', { class: 'pp-cover', 'aria-label': `${name}'s passport — tap to open` },
-    dot, svgEl(PP_CREST, 'pp-crest'),
-    h('span', { class: 'pp-country' }, country === 'PASSPORT' ? '' : country),
-    h('span', { class: 'pp-word' }, 'PASSPORT'), svgEl(PP_CHIP, 'pp-chip'),
-    h('span', { class: 'pp-holder' }, name.toUpperCase()));
-  // the photo page
   const photo = h('span', { class: 'pp-photo' }, catIcon('passport', 'ico'));
   frontPicture(it).then(async (pic) => {
     if (!pic) return;
@@ -2668,14 +2675,13 @@ function passportBook(it) {
     photo.replaceChildren();
     photo.style.backgroundImage = `url("${URL.createObjectURL(new Blob([bytes], { type: fid ? 'image/jpeg' : pic.type }))}")`;
     photo.classList.add('has-img');
-    if (fid) save();                                   // keep the face crop for next time
   }).catch(() => {});
   const num = String(f.number || '').replace(/\s/g, '');
   const numEl = h('span', { class: 'pp-val pp-blur' }, num || '—');
   let shown = false;
-  const showBtn = num && h('button', { class: 'pp-show', onclick: (ev) => { ev.stopPropagation(); shown = !shown; numEl.classList.toggle('pp-blur', !shown); showBtn.textContent = shown ? 'HIDE' : 'SHOW'; } }, 'SHOW');
-  const cell = (label, value, extra) => value ? h('span', { class: 'pp-cell' }, h('span', { class: 'pp-lab' }, label), h('span', { class: 'pp-val' }, value), extra || null) : null;
-  const page = h('div', { class: 'pp-page' },
+  const showBtn = num && h('button', { class: 'pp-show', onclick: () => { shown = !shown; numEl.classList.toggle('pp-blur', !shown); showBtn.textContent = shown ? 'HIDE' : 'SHOW'; } }, 'SHOW');
+  const cell = (label, value) => value ? h('span', { class: 'pp-cell' }, h('span', { class: 'pp-lab' }, label), h('span', { class: 'pp-val' }, value)) : null;
+  const page = h('div', { class: 'pp-page pp-opening' },
     h('span', { class: 'pp-band' }, svgEl(PP_CHIP, 'pp-chip-sm'), h('span', {}, country === 'PASSPORT' ? '' : country)),
     h('span', { class: 'pp-page-word' }, 'PASSPORT'),
     h('div', { class: 'pp-grid' },
@@ -2691,22 +2697,11 @@ function passportBook(it) {
         h('span', { class: 'pp-two' }, cell('Date of issue', f.issued && ppDate(f.issued)), cell('Date of expiry', f.expiry && ppDate(f.expiry))),
         cell('Authority', String(f.placeOfIssue || '').toUpperCase()))),
     h('span', { class: 'pp-mrz', 'aria-hidden': 'true' }, h('span', {}), h('span', {})));
-  const book = h('div', { class: `pp-book ${open ? 'open' : ''}` }, page, cover);
-  const toggle = () => {
-    const now = !book.classList.contains('open');
-    book.classList.toggle('open', now);
-    state.ppOpen = now ? it.id : null;
-    closeBtn.hidden = !now;
-    buzz(10);
-  };
-  cover.onclick = toggle;
-  const closeBtn = h('button', { class: 'mini', hidden: !open, onclick: toggle }, 'Close passport');
-  return h('div', { class: 'pp-wrap' }, book,
+  return h('div', { class: 'pp-wrap' }, h('div', { class: 'pp-book open' }, page),
     e && h('section', { class: 'card pp-valid' },
       h('span', { class: 'cf-cap' }, 'Validity'),
       h('b', { class: `pp-left ${e.status}` }, validityText(e)),
-      h('span', { class: 'muted small' }, `${e.days < 0 ? 'Expired' : 'Expires'} ${e.date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`)),
-    h('div', { class: 'face-btns' }, closeBtn));
+      h('span', { class: 'muted small' }, `${e.days < 0 ? 'Expired' : 'Expires'} ${e.date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`)));
 }
 
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };

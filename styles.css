@@ -1247,3 +1247,19 @@ html[data-text="larger"] { font-size: 125%; }
 @media (prefers-reduced-motion: reduce) { .pp-cover { transition: opacity .2s ease !important; } .pp-book.open .pp-cover { transform: none; } }
 .pp-fields .pp-val { white-space: nowrap; }
 .pp-fields .pp-cell:only-child .pp-val, .pp-fields > .pp-cell .pp-val { white-space: normal; }
+/* Passports folder: a shelf of covers */
+.pp-shelf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.pp-shelf.one { grid-template-columns: minmax(0, 300px); justify-content: center; }
+.pp-shelf .pp-cover { position: relative; inset: auto; aspect-ratio: 0.71; width: 100%; container-type: inline-size; padding: 10% 7% 8%; transition: transform .12s ease; }
+.pp-shelf .pp-cover:active { transform: scale(.97); }
+.pp-shelf .pp-crest { width: 40%; margin-top: 2%; }
+.pp-shelf .pp-country { font-size: 9cqw; letter-spacing: .2em; }
+.pp-shelf .pp-word { font-size: 5.2cqw; margin-top: 6%; }
+.pp-shelf .pp-chip { width: 15cqw; height: 10cqw; margin-top: 6%; }
+.pp-shelf .pp-holder { font-size: 5.6cqw; letter-spacing: .08em; padding-top: 8%; }
+.pp-shelf .pp-dot { top: 5%; right: 5%; width: 7cqw; height: 7cqw; min-width: 12px; min-height: 12px; }
+/* opening the photo page */
+.pp-opening { animation: ppOpen .55s cubic-bezier(.3, .7, .2, 1) both; transform-origin: left center; }
+@keyframes ppOpen { from { transform: perspective(1400px) rotateY(-70deg); opacity: 0; } }
+.pp-two { column-gap: 12px; }
+.pp-two .pp-val { font-size: clamp(.74rem, 3.4vw, .92rem); }
