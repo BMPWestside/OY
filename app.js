@@ -1141,7 +1141,7 @@ async function openAttachment(it, att) {
 }
 
 // ---------- PDF previews: render page 1 on the phone (pdf.js), trim the margins, keep it encrypted ----------
-const attIdsOf = (it) => [...(it.files || []).flatMap((a) => [a.id, a.thumbId, a.faceId]), it.logoId].filter(Boolean);
+const attIdsOf = (it) => [...(it.files || []).flatMap((a) => [a.id, a.thumbId, a.faceId]), it.logoId, it.photoId].filter(Boolean);
 let pdfjsLib = null;
 async function loadPdfJs() {
   if (pdfjsLib) return pdfjsLib;
@@ -2723,6 +2723,32 @@ function licStatus(e) {
   if (!e) return null;
   return h('span', { class: `lic-pill ${e.status}` }, e.status === 'expired' ? 'Expired' : e.status === 'soon' ? `Expires in ${e.days} day${e.days === 1 ? '' : 's'}` : 'Valid');
 }
+// Pick a new photo for an ID: the face is cut out automatically (or the middle of the picture if no face is found)
+async function changeIdPhoto(it) {
+  const file = await new Promise((res) => {
+    const inp = h('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: () => { res(inp.files[0]); inp.remove(); } });
+    document.body.append(inp); inp.click();
+  });
+  if (!file) return;
+  try {
+    await withBusy('Saving photo…', async () => {
+      const raw = new Uint8Array(await file.arrayBuffer());
+      let jpg = await faceCrop(raw, file.type).catch(() => null);
+      if (!jpg) {                                    // no face found: take a 4:5 piece from the middle
+        const img = await createImageBitmap(file);
+        const w = Math.min(img.width, img.height * 0.8), hh = w / 0.8;
+        const c = document.createElement('canvas'); c.width = 480; c.height = 600;
+        c.getContext('2d').drawImage(img, (img.width - w) / 2, (img.height - hh) / 2, w, hh, 0, 0, 480, 600);
+        jpg = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88))).arrayBuffer());
+      }
+      const old = it.photoId, id = uid();
+      await attSave(id, jpg);
+      it.photoId = id; it.updated = Date.now();
+      if (old) attRemove(old).catch(() => {});
+    });
+    render(); await save(); toast('Photo updated');
+  } catch (e) { console.warn(e); toast('Couldn’t use that photo', 'err'); }
+}
 function licenceCard(it, onclick) {
   const f = it.fields, e = expiryOf(it);
   return h('button', { class: 'lic-card', onclick, 'aria-label': `${it.title}${f.expiry ? `, expiry ${licDate(f.expiry)}` : ''} — open` },
@@ -2737,15 +2763,21 @@ function licenceCard(it, onclick) {
 }
 function licencePage(it) {
   const f = it.fields, e = expiryOf(it);
-  const photo = h('span', { class: 'lic-photo' }, catIcon('licence', 'ico'));
-  frontPicture(it).then(async (pic) => {
-    if (!pic) return;
-    const fid = await ensureFace(it, pic.att, pic).catch(() => null);
-    const bytes = await attLoad(fid || pic.id);
-    photo.replaceChildren();
-    photo.style.backgroundImage = `url("${URL.createObjectURL(new Blob([bytes], { type: fid ? 'image/jpeg' : pic.type }))}")`;
+  const photo = h('button', { class: 'lic-photo', 'aria-label': 'Change photo', onclick: () => changeIdPhoto(it) },
+    catIcon('licence', 'ico'), h('span', { class: 'lic-photo-edit' }, 'Change'));
+  (async () => {
+    let id = it.photoId, type = 'image/jpeg';
+    if (!id) {
+      const pic = await frontPicture(it);
+      if (!pic) return;
+      id = (await ensureFace(it, pic.att, pic).catch(() => null)) || pic.id;
+      if (id === pic.id) type = pic.type;
+    }
+    const bytes = await attLoad(id);
+    photo.style.backgroundImage = `url("${URL.createObjectURL(new Blob([bytes], { type }))}")`;
     photo.classList.add('has-img');
-  }).catch(() => {});
+    photo.querySelector('.ico')?.remove();
+  })().catch(() => {});
   const name = String(f.fullName || it.title).trim().split(/\s+/);
   const nameEl = name.length > 1 ? [name.slice(0, -1).join(' ') + ' ', h('span', { class: 'lic-surname' }, name[name.length - 1].toUpperCase())] : name[0];
   const num = String(f.number || '');
@@ -2761,13 +2793,14 @@ function licencePage(it) {
       photo, h('span', { class: 'lic-head-r' }, licStatus(e))),
     h('div', { class: 'lic-name' }, nameEl),
     h('hr', { class: 'lic-rule' }),
-    h('div', { class: 'lic-block' }, h('span', { class: 'lic-lab' }, 'Licence number'), h('span', { class: 'lic-num' }, numEl, showBtn)),
-    block('Expiry', f.expiry && licDate(f.expiry), true),
-    h('hr', { class: 'lic-rule' }),
-    block('Date of birth', f.dob && licDate(f.dob)),
+    h('div', { class: 'lic-exp-row' },
+      h('div', { class: 'lic-block' }, h('span', { class: 'lic-lab' }, 'Licence number'), h('span', { class: 'lic-num' }, numEl, showBtn)),
+      block('Expiry', f.expiry && licDate(f.expiry), true)),
+    (f.dob || f.cardNumber) && h('div', { class: 'lic-exp-row' },
+      block('Date of birth', f.dob && licDate(f.dob)),
+      f.cardNumber && block('Card number', '•••• ' + String(f.cardNumber).replace(/\s/g, '').slice(-3))),
     h('div', { class: 'lic-tiles' }, tile('Class', f.class), tile('Conditions', f.conditions || 'None')),
     block('Address', f.address && String(f.address).toUpperCase()),
-    f.cardNumber && block('Card number', '•••• ' + String(f.cardNumber).replace(/\s/g, '').slice(-3)),
     h('p', { class: 'lic-note' }, 'Your saved copy in OY! — not an official licence.'));
 }
 
