@@ -1311,6 +1311,13 @@ html[data-text="larger"] { font-size: 125%; }
 .lic-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 -18px; }
 .lic-tile { display: grid; gap: 2px; padding: 16px 18px; background: #262a30; }
 .lic-note { font-size: .75rem; color: #8b93a0; text-align: center; margin-top: 4px; }
+.lic-badges { display: flex; gap: 6px; flex: none; }
+.lic-class { background: rgba(255,255,255,.14); }
+.lic-card, .lic-page { --lic: #b8372e; }
+.lic-band { background: linear-gradient(175deg, transparent 0 35%, var(--lic) 36%), linear-gradient(185deg, transparent 0 55%, color-mix(in srgb, var(--lic) 70%, #000) 56%); }
+.lic-page { background: radial-gradient(90% 50% at 50% 45%, color-mix(in srgb, var(--lic) 12%, transparent), transparent 70%), #131518; }
+.lic-photo .ico, .lic-photo .ico * { color: var(--lic) !important; stroke: currentColor; }
+.lic-page .mini { color: #f2b3ad; border-color: color-mix(in srgb, var(--lic) 60%, transparent); }
 
 </style>
 </head>
@@ -4775,7 +4782,9 @@ function licenceCard(it, onclick) {
   return h('button', { class: 'lic-card', onclick, 'aria-label': `${it.title}${f.expiry ? `, expiry ${licDate(f.expiry)}` : ''} — open` },
     h('span', { class: 'lic-card-top' },
       h('span', { class: 'lic-card-title' }, it.title),
-      f.state && h('span', { class: 'lic-state' }, String(f.state).toUpperCase())),
+      h('span', { class: 'lic-badges' },
+        f.class && h('span', { class: 'lic-state lic-class', 'aria-label': `Class ${f.class}` }, String(f.class).toUpperCase()),
+        f.state && h('span', { class: 'lic-state' }, String(f.state).toUpperCase()))),
     f.expiry && h('span', { class: 'lic-card-exp' }, `Expiry: ${licDate(f.expiry)}`),
     licStatus(e),
     h('span', { class: 'lic-band', 'aria-hidden': 'true' }));

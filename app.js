@@ -2728,7 +2728,9 @@ function licenceCard(it, onclick) {
   return h('button', { class: 'lic-card', onclick, 'aria-label': `${it.title}${f.expiry ? `, expiry ${licDate(f.expiry)}` : ''} — open` },
     h('span', { class: 'lic-card-top' },
       h('span', { class: 'lic-card-title' }, it.title),
-      f.state && h('span', { class: 'lic-state' }, String(f.state).toUpperCase())),
+      h('span', { class: 'lic-badges' },
+        f.class && h('span', { class: 'lic-state lic-class', 'aria-label': `Class ${f.class}` }, String(f.class).toUpperCase()),
+        f.state && h('span', { class: 'lic-state' }, String(f.state).toUpperCase()))),
     f.expiry && h('span', { class: 'lic-card-exp' }, `Expiry: ${licDate(f.expiry)}`),
     licStatus(e),
     h('span', { class: 'lic-band', 'aria-hidden': 'true' }));
