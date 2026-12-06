@@ -29,7 +29,8 @@ const TYPES = {
     ['password', 'Password or PIN', 'secret'], ['notes', 'Notes', 'multi']] },
   licence:  { label: 'Licences', one: 'licence', files: true, fields: [
     ['fullName', 'Full name'], ['number', 'Licence number', 'secret'], ['cardNumber', 'Card number', 'secret'],
-    ['state', 'State'], ['class', 'Class'], ['expiry', 'Expiry'], ['notes', 'Notes', 'multi']] },
+    ['state', 'State'], ['class', 'Class'], ['conditions', 'Conditions'], ['dob', 'Date of birth'], ['address', 'Address', 'multi'],
+    ['expiry', 'Expiry'], ['notes', 'Notes', 'multi']] },
   taxid:    { label: 'Tax & business IDs', one: 'tax ID', fields: [
     ['name', 'Person or business name'], ['tfn', 'TFN', 'secret'], ['abn', 'ABN'], ['acn', 'ACN'],
     ['gst', 'GST registered from'], ['notes', 'Notes', 'multi']] },
@@ -665,6 +666,14 @@ function normaliseData(d) {
     }
     d.prefs.ppFields = 1;
   }
+  if (!d.prefs.licFields) {               // older licences with their own field list get the new fields once
+    for (const it of d.items) if (it.type === 'licence' && Array.isArray(it.fieldList)) {
+      const add = [['conditions', 'Conditions'], ['dob', 'Date of birth'], ['address', 'Address', 'multi']].filter(([k]) => !it.fieldList.some(([x]) => x === k));
+      const at = it.fieldList.findIndex(([k]) => k === 'class');
+      it.fieldList.splice(at < 0 ? it.fieldList.length : at + 1, 0, ...add);
+    }
+    d.prefs.licFields = 1;
+  }
   if (!d.prefs.since) d.prefs.since = Math.min(Date.now(), ...d.items.map((it) => it.created || it.updated || Date.now()));
   // Old versions changed fields for a whole category. Move those changes onto the items that use them,
   // so a field added for one item no longer shows on every other item.
@@ -704,7 +713,7 @@ async function startSample() {
     { id: 's3', type: 'email', title: 'Personal Gmail', updated: now, fields: { address: 'sample.user@gmail.com', password: 'Mango-tree-river-1987!', provider: 'Gmail' } },
     { id: 's4', type: 'card', title: 'CommBank Everyday Visa', updated: now, fields: { holder: 'SAMPLE USER', number: '4111 1111 1111 1111', expiry: '08/29', cvv: '123' } },
     { id: 's5', type: 'bank', title: 'Savings account', updated: now, fields: { bank: 'Sample Bank', accountName: 'Sample User', bsb: '062-000', accountNumber: '12345678' } },
-    { id: 's6', type: 'licence', title: 'NSW driver licence', updated: now, fields: { fullName: 'Sample User', number: '12345678', state: 'NSW', class: 'C', expiry: soon } },
+    { id: 's6', type: 'licence', title: 'NSW driver licence', updated: now, fields: { fullName: 'Sample User', number: '12345678', state: 'NSW', class: 'C', conditions: 'None', dob: '01/01/1985', address: '1 Sample St\nSydney NSW 2000', expiry: soon } },
     { id: 's12', type: 'card', title: 'Travel Mastercard', updated: now - 86400000 * 9, fields: { holder: 'SAMPLE USER', number: '5555 4444 3333 1111', expiry: '09/26' } },
     { id: 's13', type: 'login', title: 'Old forum', updated: now - 86400000 * 30, fields: { url: 'forum.example.com', username: 'sampleuser', password: 'password1' } },
     { id: 's7', type: 'passport', title: 'Australian passport', updated: now, fields: { fullName: 'Sample User', number: 'PA1234567', nationality: 'Australian', dob: '01/01/1985', sex: 'F', placeOfBirth: 'Sydney', issued: '14/06/2023', expiry: '14/06/2033', placeOfIssue: 'Australia' } },
@@ -1925,6 +1934,7 @@ VIEWS.category = () => {
       rows.length > 0 && healthCard(rows, k),
       rows.length
         ? (k === 'passport' ? h('div', { class: `pp-shelf ${rows.length === 1 ? 'one' : ''}` }, rows.map((it) => passportCover(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'licence' ? h('div', { class: 'lic-shelf' }, rows.map((it) => licenceCard(it, () => go('item', { itemId: it.id, from: null }))))
           : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
         : emptyState(k, def.label, add),
       null),
@@ -2704,6 +2714,61 @@ function passportBook(it) {
       h('span', { class: 'muted small' }, `${e.days < 0 ? 'Expired' : 'Expires'} ${e.date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`)));
 }
 
+// ---------- Licences: a card in the folder, a full page when opened (OY!'s own design) ----------
+function licDate(v) {
+  const d = parseExpiry(v);
+  return d && !isNaN(d) ? d.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' }) : String(v || '');
+}
+function licStatus(e) {
+  if (!e) return null;
+  return h('span', { class: `lic-pill ${e.status}` }, e.status === 'expired' ? 'Expired' : e.status === 'soon' ? `Expires in ${e.days} day${e.days === 1 ? '' : 's'}` : 'Valid');
+}
+function licenceCard(it, onclick) {
+  const f = it.fields, e = expiryOf(it);
+  return h('button', { class: 'lic-card', onclick, 'aria-label': `${it.title}${f.expiry ? `, expiry ${licDate(f.expiry)}` : ''} — open` },
+    h('span', { class: 'lic-card-top' },
+      h('span', { class: 'lic-card-title' }, it.title),
+      f.state && h('span', { class: 'lic-state' }, String(f.state).toUpperCase())),
+    f.expiry && h('span', { class: 'lic-card-exp' }, `Expiry: ${licDate(f.expiry)}`),
+    licStatus(e),
+    h('span', { class: 'lic-band', 'aria-hidden': 'true' }));
+}
+function licencePage(it) {
+  const f = it.fields, e = expiryOf(it);
+  const photo = h('span', { class: 'lic-photo' }, catIcon('licence', 'ico'));
+  frontPicture(it).then(async (pic) => {
+    if (!pic) return;
+    const fid = await ensureFace(it, pic.att, pic).catch(() => null);
+    const bytes = await attLoad(fid || pic.id);
+    photo.replaceChildren();
+    photo.style.backgroundImage = `url("${URL.createObjectURL(new Blob([bytes], { type: fid ? 'image/jpeg' : pic.type }))}")`;
+    photo.classList.add('has-img');
+  }).catch(() => {});
+  const name = String(f.fullName || it.title).trim().split(/\s+/);
+  const nameEl = name.length > 1 ? [name.slice(0, -1).join(' ') + ' ', h('span', { class: 'lic-surname' }, name[name.length - 1].toUpperCase())] : name[0];
+  const num = String(f.number || '');
+  const numEl = h('span', { class: 'lic-big' }, num ? '•'.repeat(Math.min(num.length, 10)) : '—');
+  let shown = false;
+  const showBtn = num && h('button', { class: 'mini', onclick: () => { shown = !shown; numEl.textContent = shown ? num : '•'.repeat(Math.min(num.length, 10)); showBtn.textContent = shown ? 'Hide' : 'Show'; } }, 'Show');
+  const block = (label, value, big) => value ? h('div', { class: 'lic-block' }, h('span', { class: 'lic-lab' }, label), h('span', { class: big ? 'lic-big' : 'lic-val' }, value)) : null;
+  const tile = (label, value) => h('div', { class: 'lic-tile' }, h('span', { class: 'lic-lab' }, label), h('span', { class: 'lic-val' }, value || '—'));
+  return h('div', { class: 'lic-page' },
+    h('span', { class: 'lic-band top', 'aria-hidden': 'true' }),
+    h('div', { class: 'lic-head' },
+      f.state ? h('span', { class: 'lic-state' }, String(f.state).toUpperCase()) : h('span', {}),
+      photo, h('span', { class: 'lic-head-r' }, licStatus(e))),
+    h('div', { class: 'lic-name' }, nameEl),
+    h('hr', { class: 'lic-rule' }),
+    h('div', { class: 'lic-block' }, h('span', { class: 'lic-lab' }, 'Licence number'), h('span', { class: 'lic-num' }, numEl, showBtn)),
+    block('Expiry', f.expiry && licDate(f.expiry), true),
+    h('hr', { class: 'lic-rule' }),
+    block('Date of birth', f.dob && licDate(f.dob)),
+    h('div', { class: 'lic-tiles' }, tile('Class', f.class), tile('Conditions', f.conditions || 'None')),
+    block('Address', f.address && String(f.address).toUpperCase()),
+    f.cardNumber && block('Card number', '•••• ' + String(f.cardNumber).replace(/\s/g, '').slice(-3)),
+    h('p', { class: 'lic-note' }, 'Your saved copy in OY! — not an official licence.'));
+}
+
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
 // The real document (photo, or PDF page 1) when there is one; otherwise the drawn ID card
 function docFront(it) {
@@ -3065,7 +3130,7 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
       !(def.files && it.mode === 'files') &&

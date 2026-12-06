@@ -1263,3 +1263,37 @@ html[data-text="larger"] { font-size: 125%; }
 @keyframes ppOpen { from { transform: perspective(1400px) rotateY(-70deg); opacity: 0; } }
 .pp-two { column-gap: 12px; }
 .pp-two .pp-val { font-size: clamp(.74rem, 3.4vw, .92rem); }
+
+/* ---------- Licences ---------- */
+.lic-shelf { display: grid; gap: 14px; }
+.lic-card { position: relative; overflow: hidden; display: grid; justify-items: start; gap: 8px; width: 100%; padding: 20px 20px 46px; border-radius: 14px; cursor: pointer; text-align: left;
+  color: #f2f4f7; background: linear-gradient(160deg, #3a4046, #2b3035); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 14px 30px -18px rgba(0,0,0,.7); transition: transform .12s ease; }
+.lic-card:active { transform: scale(.98); }
+.lic-card-top { display: flex; justify-content: space-between; align-items: start; gap: 12px; width: 100%; }
+.lic-card-title { font: 700 1.45rem/1.15 var(--font-body); text-wrap: balance; }
+.lic-card-exp { font-size: 1.1rem; opacity: .92; }
+.lic-state { flex: none; padding: 4px 9px; border-radius: 8px; font: 800 .8rem/1 var(--font-body); letter-spacing: .06em; color: #f2f4f7; border: 1.5px solid rgba(255,255,255,.55); }
+.lic-pill { display: inline-block; padding: 7px 16px; border-radius: 99px; font: 700 .9rem/1 var(--font-body); background: #d5dbe6; color: #1d222a; }
+.lic-pill.soon { background: #f6d58a; } .lic-pill.expired { background: #f3a59d; }
+.lic-band { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; pointer-events: none;
+  background: linear-gradient(175deg, transparent 0 35%, color-mix(in srgb, var(--gold) 75%, #000) 36%), linear-gradient(185deg, transparent 0 55%, color-mix(in srgb, var(--gold) 45%, #000) 56%); opacity: .85; }
+.lic-page { position: relative; overflow: hidden; display: grid; gap: 14px; padding: 0 18px 18px; border-radius: 18px; color: #f2f4f7;
+  background: radial-gradient(90% 50% at 50% 45%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 70%), #131518; border: 1px solid rgba(255,255,255,.1); }
+.lic-band.top { position: relative; inset: auto; height: 28px; margin: 0 -18px; transform: scaleY(-1); }
+.lic-head { display: grid; grid-template-columns: 1fr 44% 1fr; align-items: start; gap: 10px; }
+.lic-head .lic-state { justify-self: start; }
+.lic-head-r { justify-self: end; }
+.lic-head-r .lic-pill { padding: 5px 10px; font-size: .75rem; }
+.lic-photo { aspect-ratio: 4 / 5; border-radius: 4px; display: grid; place-items: center; background: center / cover no-repeat #2a2e33; color: #6b7280; }
+.lic-photo .ico { width: 40%; height: 40%; }
+.lic-name { text-align: center; font: 700 1.45rem/1.2 var(--font-body); }
+.lic-surname { letter-spacing: .02em; }
+.lic-rule { border: 0; border-top: 1px solid rgba(255,255,255,.22); margin: 0; }
+.lic-block { display: grid; gap: 2px; }
+.lic-lab { font-size: .95rem; color: #c9ced6; }
+.lic-val { font: 700 1.2rem/1.25 var(--font-body); white-space: pre-line; }
+.lic-big { font: 800 1.8rem/1.15 var(--font-body); letter-spacing: .01em; }
+.lic-num { display: flex; align-items: center; gap: 12px; }
+.lic-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 -18px; }
+.lic-tile { display: grid; gap: 2px; padding: 16px 18px; background: #262a30; }
+.lic-note { font-size: .75rem; color: #8b93a0; text-align: center; margin-top: 4px; }

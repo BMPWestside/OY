@@ -1278,6 +1278,40 @@ html[data-text="larger"] { font-size: 125%; }
 .pp-two { column-gap: 12px; }
 .pp-two .pp-val { font-size: clamp(.74rem, 3.4vw, .92rem); }
 
+/* ---------- Licences ---------- */
+.lic-shelf { display: grid; gap: 14px; }
+.lic-card { position: relative; overflow: hidden; display: grid; justify-items: start; gap: 8px; width: 100%; padding: 20px 20px 46px; border-radius: 14px; cursor: pointer; text-align: left;
+  color: #f2f4f7; background: linear-gradient(160deg, #3a4046, #2b3035); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 14px 30px -18px rgba(0,0,0,.7); transition: transform .12s ease; }
+.lic-card:active { transform: scale(.98); }
+.lic-card-top { display: flex; justify-content: space-between; align-items: start; gap: 12px; width: 100%; }
+.lic-card-title { font: 700 1.45rem/1.15 var(--font-body); text-wrap: balance; }
+.lic-card-exp { font-size: 1.1rem; opacity: .92; }
+.lic-state { flex: none; padding: 4px 9px; border-radius: 8px; font: 800 .8rem/1 var(--font-body); letter-spacing: .06em; color: #f2f4f7; border: 1.5px solid rgba(255,255,255,.55); }
+.lic-pill { display: inline-block; padding: 7px 16px; border-radius: 99px; font: 700 .9rem/1 var(--font-body); background: #d5dbe6; color: #1d222a; }
+.lic-pill.soon { background: #f6d58a; } .lic-pill.expired { background: #f3a59d; }
+.lic-band { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; pointer-events: none;
+  background: linear-gradient(175deg, transparent 0 35%, color-mix(in srgb, var(--gold) 75%, #000) 36%), linear-gradient(185deg, transparent 0 55%, color-mix(in srgb, var(--gold) 45%, #000) 56%); opacity: .85; }
+.lic-page { position: relative; overflow: hidden; display: grid; gap: 14px; padding: 0 18px 18px; border-radius: 18px; color: #f2f4f7;
+  background: radial-gradient(90% 50% at 50% 45%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 70%), #131518; border: 1px solid rgba(255,255,255,.1); }
+.lic-band.top { position: relative; inset: auto; height: 28px; margin: 0 -18px; transform: scaleY(-1); }
+.lic-head { display: grid; grid-template-columns: 1fr 44% 1fr; align-items: start; gap: 10px; }
+.lic-head .lic-state { justify-self: start; }
+.lic-head-r { justify-self: end; }
+.lic-head-r .lic-pill { padding: 5px 10px; font-size: .75rem; }
+.lic-photo { aspect-ratio: 4 / 5; border-radius: 4px; display: grid; place-items: center; background: center / cover no-repeat #2a2e33; color: #6b7280; }
+.lic-photo .ico { width: 40%; height: 40%; }
+.lic-name { text-align: center; font: 700 1.45rem/1.2 var(--font-body); }
+.lic-surname { letter-spacing: .02em; }
+.lic-rule { border: 0; border-top: 1px solid rgba(255,255,255,.22); margin: 0; }
+.lic-block { display: grid; gap: 2px; }
+.lic-lab { font-size: .95rem; color: #c9ced6; }
+.lic-val { font: 700 1.2rem/1.25 var(--font-body); white-space: pre-line; }
+.lic-big { font: 800 1.8rem/1.15 var(--font-body); letter-spacing: .01em; }
+.lic-num { display: flex; align-items: center; gap: 12px; }
+.lic-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 -18px; }
+.lic-tile { display: grid; gap: 2px; padding: 16px 18px; background: #262a30; }
+.lic-note { font-size: .75rem; color: #8b93a0; text-align: center; margin-top: 4px; }
+
 </style>
 </head>
 <body>
@@ -2042,7 +2076,8 @@ const TYPES = {
     ['password', 'Password or PIN', 'secret'], ['notes', 'Notes', 'multi']] },
   licence:  { label: 'Licences', one: 'licence', files: true, fields: [
     ['fullName', 'Full name'], ['number', 'Licence number', 'secret'], ['cardNumber', 'Card number', 'secret'],
-    ['state', 'State'], ['class', 'Class'], ['expiry', 'Expiry'], ['notes', 'Notes', 'multi']] },
+    ['state', 'State'], ['class', 'Class'], ['conditions', 'Conditions'], ['dob', 'Date of birth'], ['address', 'Address', 'multi'],
+    ['expiry', 'Expiry'], ['notes', 'Notes', 'multi']] },
   taxid:    { label: 'Tax & business IDs', one: 'tax ID', fields: [
     ['name', 'Person or business name'], ['tfn', 'TFN', 'secret'], ['abn', 'ABN'], ['acn', 'ACN'],
     ['gst', 'GST registered from'], ['notes', 'Notes', 'multi']] },
@@ -2678,6 +2713,14 @@ function normaliseData(d) {
     }
     d.prefs.ppFields = 1;
   }
+  if (!d.prefs.licFields) {               // older licences with their own field list get the new fields once
+    for (const it of d.items) if (it.type === 'licence' && Array.isArray(it.fieldList)) {
+      const add = [['conditions', 'Conditions'], ['dob', 'Date of birth'], ['address', 'Address', 'multi']].filter(([k]) => !it.fieldList.some(([x]) => x === k));
+      const at = it.fieldList.findIndex(([k]) => k === 'class');
+      it.fieldList.splice(at < 0 ? it.fieldList.length : at + 1, 0, ...add);
+    }
+    d.prefs.licFields = 1;
+  }
   if (!d.prefs.since) d.prefs.since = Math.min(Date.now(), ...d.items.map((it) => it.created || it.updated || Date.now()));
   // Old versions changed fields for a whole category. Move those changes onto the items that use them,
   // so a field added for one item no longer shows on every other item.
@@ -2717,7 +2760,7 @@ async function startSample() {
     { id: 's3', type: 'email', title: 'Personal Gmail', updated: now, fields: { address: 'sample.user@gmail.com', password: 'Mango-tree-river-1987!', provider: 'Gmail' } },
     { id: 's4', type: 'card', title: 'CommBank Everyday Visa', updated: now, fields: { holder: 'SAMPLE USER', number: '4111 1111 1111 1111', expiry: '08/29', cvv: '123' } },
     { id: 's5', type: 'bank', title: 'Savings account', updated: now, fields: { bank: 'Sample Bank', accountName: 'Sample User', bsb: '062-000', accountNumber: '12345678' } },
-    { id: 's6', type: 'licence', title: 'NSW driver licence', updated: now, fields: { fullName: 'Sample User', number: '12345678', state: 'NSW', class: 'C', expiry: soon } },
+    { id: 's6', type: 'licence', title: 'NSW driver licence', updated: now, fields: { fullName: 'Sample User', number: '12345678', state: 'NSW', class: 'C', conditions: 'None', dob: '01/01/1985', address: '1 Sample St\nSydney NSW 2000', expiry: soon } },
     { id: 's12', type: 'card', title: 'Travel Mastercard', updated: now - 86400000 * 9, fields: { holder: 'SAMPLE USER', number: '5555 4444 3333 1111', expiry: '09/26' } },
     { id: 's13', type: 'login', title: 'Old forum', updated: now - 86400000 * 30, fields: { url: 'forum.example.com', username: 'sampleuser', password: 'password1' } },
     { id: 's7', type: 'passport', title: 'Australian passport', updated: now, fields: { fullName: 'Sample User', number: 'PA1234567', nationality: 'Australian', dob: '01/01/1985', sex: 'F', placeOfBirth: 'Sydney', issued: '14/06/2023', expiry: '14/06/2033', placeOfIssue: 'Australia' } },
@@ -3938,6 +3981,7 @@ VIEWS.category = () => {
       rows.length > 0 && healthCard(rows, k),
       rows.length
         ? (k === 'passport' ? h('div', { class: `pp-shelf ${rows.length === 1 ? 'one' : ''}` }, rows.map((it) => passportCover(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'licence' ? h('div', { class: 'lic-shelf' }, rows.map((it) => licenceCard(it, () => go('item', { itemId: it.id, from: null }))))
           : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
         : emptyState(k, def.label, add),
       null),
@@ -4717,6 +4761,61 @@ function passportBook(it) {
       h('span', { class: 'muted small' }, `${e.days < 0 ? 'Expired' : 'Expires'} ${e.date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`)));
 }
 
+// ---------- Licences: a card in the folder, a full page when opened (OY!'s own design) ----------
+function licDate(v) {
+  const d = parseExpiry(v);
+  return d && !isNaN(d) ? d.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' }) : String(v || '');
+}
+function licStatus(e) {
+  if (!e) return null;
+  return h('span', { class: `lic-pill ${e.status}` }, e.status === 'expired' ? 'Expired' : e.status === 'soon' ? `Expires in ${e.days} day${e.days === 1 ? '' : 's'}` : 'Valid');
+}
+function licenceCard(it, onclick) {
+  const f = it.fields, e = expiryOf(it);
+  return h('button', { class: 'lic-card', onclick, 'aria-label': `${it.title}${f.expiry ? `, expiry ${licDate(f.expiry)}` : ''} — open` },
+    h('span', { class: 'lic-card-top' },
+      h('span', { class: 'lic-card-title' }, it.title),
+      f.state && h('span', { class: 'lic-state' }, String(f.state).toUpperCase())),
+    f.expiry && h('span', { class: 'lic-card-exp' }, `Expiry: ${licDate(f.expiry)}`),
+    licStatus(e),
+    h('span', { class: 'lic-band', 'aria-hidden': 'true' }));
+}
+function licencePage(it) {
+  const f = it.fields, e = expiryOf(it);
+  const photo = h('span', { class: 'lic-photo' }, catIcon('licence', 'ico'));
+  frontPicture(it).then(async (pic) => {
+    if (!pic) return;
+    const fid = await ensureFace(it, pic.att, pic).catch(() => null);
+    const bytes = await attLoad(fid || pic.id);
+    photo.replaceChildren();
+    photo.style.backgroundImage = `url("${URL.createObjectURL(new Blob([bytes], { type: fid ? 'image/jpeg' : pic.type }))}")`;
+    photo.classList.add('has-img');
+  }).catch(() => {});
+  const name = String(f.fullName || it.title).trim().split(/\s+/);
+  const nameEl = name.length > 1 ? [name.slice(0, -1).join(' ') + ' ', h('span', { class: 'lic-surname' }, name[name.length - 1].toUpperCase())] : name[0];
+  const num = String(f.number || '');
+  const numEl = h('span', { class: 'lic-big' }, num ? '•'.repeat(Math.min(num.length, 10)) : '—');
+  let shown = false;
+  const showBtn = num && h('button', { class: 'mini', onclick: () => { shown = !shown; numEl.textContent = shown ? num : '•'.repeat(Math.min(num.length, 10)); showBtn.textContent = shown ? 'Hide' : 'Show'; } }, 'Show');
+  const block = (label, value, big) => value ? h('div', { class: 'lic-block' }, h('span', { class: 'lic-lab' }, label), h('span', { class: big ? 'lic-big' : 'lic-val' }, value)) : null;
+  const tile = (label, value) => h('div', { class: 'lic-tile' }, h('span', { class: 'lic-lab' }, label), h('span', { class: 'lic-val' }, value || '—'));
+  return h('div', { class: 'lic-page' },
+    h('span', { class: 'lic-band top', 'aria-hidden': 'true' }),
+    h('div', { class: 'lic-head' },
+      f.state ? h('span', { class: 'lic-state' }, String(f.state).toUpperCase()) : h('span', {}),
+      photo, h('span', { class: 'lic-head-r' }, licStatus(e))),
+    h('div', { class: 'lic-name' }, nameEl),
+    h('hr', { class: 'lic-rule' }),
+    h('div', { class: 'lic-block' }, h('span', { class: 'lic-lab' }, 'Licence number'), h('span', { class: 'lic-num' }, numEl, showBtn)),
+    block('Expiry', f.expiry && licDate(f.expiry), true),
+    h('hr', { class: 'lic-rule' }),
+    block('Date of birth', f.dob && licDate(f.dob)),
+    h('div', { class: 'lic-tiles' }, tile('Class', f.class), tile('Conditions', f.conditions || 'None')),
+    block('Address', f.address && String(f.address).toUpperCase()),
+    f.cardNumber && block('Card number', '•••• ' + String(f.cardNumber).replace(/\s/g, '').slice(-3)),
+    h('p', { class: 'lic-note' }, 'Your saved copy in OY! — not an official licence.'));
+}
+
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
 // The real document (photo, or PDF page 1) when there is one; otherwise the drawn ID card
 function docFront(it) {
@@ -5078,7 +5177,7 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
       !(def.files && it.mode === 'files') &&
