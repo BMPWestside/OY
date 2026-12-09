@@ -1942,6 +1942,7 @@ VIEWS.category = () => {
       rows.length
         ? (k === 'passport' ? h('div', { class: `pp-shelf ${rows.length === 1 ? 'one' : ''}` }, rows.map((it) => passportCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'licence' ? h('div', { class: 'lic-shelf' }, rows.map((it) => licenceCard(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'note' ? h('div', { class: 'pad-shelf' }, rows.map((it) => noteCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'bank' ? h('div', { class: 'lic-shelf' }, rows.map((it) => bankTile(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'medicare' ? h('div', { class: 'lic-shelf' }, rows.map((it) => medicareCard(it, () => go('item', { itemId: it.id, from: null }))))
           : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
@@ -2898,6 +2899,36 @@ function bankTile(it, onclick) {
     h('span', { class: 'lic-band', 'aria-hidden': 'true' }));
 }
 
+// ---------- Secure notes: closed notepads in the folder, an open lined page when tapped ----------
+const PAD_COLOURS = ['#2F5D8C', '#8C3B3B', '#3F6E4A', '#6A4C93', '#B07A2A', '#2D6F73', '#7A4E2D', '#444B57'];
+function spiral(n = 9) { return h('span', { class: 'pad-rings', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('span', {}))); }
+function noteCover(it, onclick) {
+  const colour = PAD_COLOURS[hashStr(it.title.toLowerCase()) % PAD_COLOURS.length];
+  const first = String(it.fields.note || '').trim().split('\n')[0];
+  return h('button', { class: 'pad-cover', style: `--pad:${colour}`, onclick, 'aria-label': `${it.title} — open note` },
+    spiral(),
+    h('span', { class: 'pad-label' },
+      h('span', { class: 'pad-logo' }, logoEl(it, h('span', { class: 'pad-initial' }, (it.title.trim()[0] || '•').toUpperCase()), 'pad-site')),
+      h('span', { class: 'pad-title' }, it.title)),
+    h('span', { class: 'pad-meta' }, first ? `${String(it.fields.note).split('\n').length} line${String(it.fields.note).split('\n').length === 1 ? '' : 's'}` : 'Empty', ' · ',
+      new Date(it.updated || Date.now()).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })));
+}
+function notePage(it) {
+  const text = String(it.fields.note || '');
+  const body = h('div', { class: `pad-text ${text ? 'hidden-note' : ''}` }, text || 'This note is empty — tap Edit to write in it.');
+  let shown = !text;
+  const showBtn = text && h('button', { class: 'mini', onclick: () => { shown = !shown; body.classList.toggle('hidden-note', !shown); showBtn.textContent = shown ? 'Hide note' : 'Show note'; } }, 'Show note');
+  body.onclick = () => { if (!shown && text) showBtn.click(); };
+  return h('div', { class: 'face-wrap' },
+    h('div', { class: 'pad-open', style: `--pad:${PAD_COLOURS[hashStr(it.title.toLowerCase()) % PAD_COLOURS.length]}` },
+      spiral(11),
+      h('div', { class: 'pad-paper' },
+        h('span', { class: 'pad-date' }, new Date(it.updated || Date.now()).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' })),
+        h('h2', { class: 'pad-head' }, it.title),
+        body)),
+    h('div', { class: 'face-btns' }, showBtn, text && h('button', { class: 'mini', onclick: () => copy(text, 'Note copied') }, 'Copy note')));
+}
+
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
 // The real document (photo, or PDF page 1) when there is one; otherwise the drawn ID card
 function docFront(it) {
@@ -3215,7 +3246,7 @@ VIEWS.item = () => {
   if (!it.used || Date.now() - it.used > 60000) { it.used = Date.now(); save(); } // for Recent
   const fieldRows = itemFields(it).map(([k, label, kind = '']) => {
     const v = it.fields[k];
-    if (!v) return null;
+    if (!v || (it.type === 'note' && k === 'note')) return null;      // the note itself is on the notepad page
     const secret = kind.includes('secret');
     const multi = kind.includes('multi');
     const valEl = h(multi ? 'pre' : 'span', { class: `field-val ${secret ? 'masked' : ''}` }, secret ? '••••••••••' : v);
@@ -3260,12 +3291,12 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : it.type === 'note' ? notePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
-      !(def.files && it.mode === 'files') &&
+      !(def.files && it.mode === 'files') && !(it.type === 'note' && !fieldRows.filter(Boolean).length) &&
         h('div', { class: 'card' }, fieldRows.length ? fieldRows : h('p', { class: 'muted pad' }, 'No details yet.')),
-      !(def.files && it.mode === 'files') && fieldRows.length > 0 && h('p', { class: 'tap-hint' }, 'Tap any detail to copy it'),
+      !(def.files && it.mode === 'files') && fieldRows.filter(Boolean).length > 0 && h('p', { class: 'tap-hint' }, 'Tap any detail to copy it'),
       it.sub && it.sub.cost > 0 && h('section', { class: 'card sub-box' },
         h('div', {}, h('span', { class: 'cf-cap' }, 'Subscription'), h('b', {}, `${money(it.sub.cost)} `, h('span', { class: 'muted' }, (SUB_EVERY[it.sub.every] || SUB_EVERY.month)[0].toLowerCase()))),
         renewTag(it),

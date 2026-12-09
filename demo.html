@@ -1378,6 +1378,40 @@ html[data-text="larger"] { font-size: 125%; }
 .bank-face-nums { display: flex; gap: 26px; }
 .bank-face-nums b { font: 600 1.15rem/1.2 var(--font-mono); letter-spacing: .05em; }
 
+/* ---------- Secure notes: notepads ---------- */
+.pad-shelf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; }
+.pad-rings { position: absolute; top: -9px; left: 8%; right: 8%; display: flex; justify-content: space-between; z-index: 2; pointer-events: none; }
+.pad-rings span { width: 7px; height: 20px; border-radius: 4px; background: linear-gradient(90deg, #8d939c, #eef0f3 45%, #9aa0a8); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.pad-cover { position: relative; aspect-ratio: 0.78; width: 100%; padding: 22% 9% 9%; border: 0; border-radius: 6px 12px 12px 6px; cursor: pointer; text-align: left;
+  display: flex; flex-direction: column; color: #fff; margin-top: 9px;
+  background: radial-gradient(120% 70% at 20% 0%, rgba(255,255,255,.18), transparent 55%), repeating-linear-gradient(45deg, rgba(255,255,255,.025) 0 2px, transparent 2px 5px),
+    linear-gradient(160deg, var(--pad), color-mix(in srgb, var(--pad) 65%, #000));
+  box-shadow: 0 14px 26px -14px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.18), 4px 4px 0 -1px #e9e4d6, 4px 4px 0 0 rgba(0,0,0,.15), 7px 7px 0 -1px #ddd6c4;
+  transition: transform .12s ease; }
+.pad-cover:active { transform: scale(.97) rotate(-.5deg); }
+.pad-label { display: grid; gap: 8px; justify-items: start; padding: 10px; border-radius: 6px; background: rgba(255,250,238,.94); color: #2a2620; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.pad-logo { width: 30px; height: 30px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: var(--pad); }
+.pad-site { width: 100%; height: 100%; display: grid; place-items: center; background: #fff; }
+.pad-site img { width: 100%; height: 100%; object-fit: contain; }
+.pad-initial { font: 800 .95rem/1 var(--font-body); color: #fff; }
+.pad-title { font: 700 .92rem/1.25 var(--font-body); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.pad-meta { margin-top: auto; font-size: .72rem; opacity: .8; }
+
+.pad-open { position: relative; width: 100%; max-width: 420px; padding-top: 10px; animation: padOpen .45s cubic-bezier(.3,.7,.2,1) both; }
+@keyframes padOpen { from { transform: perspective(1200px) rotateX(35deg) translateY(10px); transform-origin: top; opacity: 0; } }
+.pad-open .pad-rings { top: 0; }
+.pad-paper { position: relative; min-height: 320px; padding: 26px 18px 22px 52px; border-radius: 4px 4px 10px 10px; color: #23262d; border-top: 14px solid var(--pad);
+  background:
+    linear-gradient(90deg, transparent 38px, rgba(220, 80, 80, .5) 38px 40px, transparent 40px),
+    repeating-linear-gradient(180deg, transparent 0 27px, rgba(70, 120, 200, .25) 27px 28px),
+    #fffdf6;
+  background-position: 0 0, 0 52px, 0 0;
+  box-shadow: 0 18px 36px -18px rgba(0,0,0,.6), 0 1px 0 #e9e4d6, 0 3px 0 -1px #f4f0e4, 0 5px 0 -2px #e6e0d0; }
+.pad-date { display: block; text-align: right; font-size: .75rem; color: #8a8576; margin: -10px 0 6px; }
+.pad-head { font: 700 1.15rem/28px var(--font-body); margin: 0; color: #1d2a44; }
+.pad-text { font: 500 1rem/28px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 0; cursor: text; transition: filter .2s ease; }
+.pad-text.hidden-note { filter: blur(6px); cursor: pointer; user-select: none; }
+
 </style>
 </head>
 <body>
@@ -4055,6 +4089,7 @@ VIEWS.category = () => {
       rows.length
         ? (k === 'passport' ? h('div', { class: `pp-shelf ${rows.length === 1 ? 'one' : ''}` }, rows.map((it) => passportCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'licence' ? h('div', { class: 'lic-shelf' }, rows.map((it) => licenceCard(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'note' ? h('div', { class: 'pad-shelf' }, rows.map((it) => noteCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'bank' ? h('div', { class: 'lic-shelf' }, rows.map((it) => bankTile(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'medicare' ? h('div', { class: 'lic-shelf' }, rows.map((it) => medicareCard(it, () => go('item', { itemId: it.id, from: null }))))
           : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
@@ -5011,6 +5046,36 @@ function bankTile(it, onclick) {
     h('span', { class: 'lic-band', 'aria-hidden': 'true' }));
 }
 
+// ---------- Secure notes: closed notepads in the folder, an open lined page when tapped ----------
+const PAD_COLOURS = ['#2F5D8C', '#8C3B3B', '#3F6E4A', '#6A4C93', '#B07A2A', '#2D6F73', '#7A4E2D', '#444B57'];
+function spiral(n = 9) { return h('span', { class: 'pad-rings', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('span', {}))); }
+function noteCover(it, onclick) {
+  const colour = PAD_COLOURS[hashStr(it.title.toLowerCase()) % PAD_COLOURS.length];
+  const first = String(it.fields.note || '').trim().split('\n')[0];
+  return h('button', { class: 'pad-cover', style: `--pad:${colour}`, onclick, 'aria-label': `${it.title} — open note` },
+    spiral(),
+    h('span', { class: 'pad-label' },
+      h('span', { class: 'pad-logo' }, logoEl(it, h('span', { class: 'pad-initial' }, (it.title.trim()[0] || '•').toUpperCase()), 'pad-site')),
+      h('span', { class: 'pad-title' }, it.title)),
+    h('span', { class: 'pad-meta' }, first ? `${String(it.fields.note).split('\n').length} line${String(it.fields.note).split('\n').length === 1 ? '' : 's'}` : 'Empty', ' · ',
+      new Date(it.updated || Date.now()).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })));
+}
+function notePage(it) {
+  const text = String(it.fields.note || '');
+  const body = h('div', { class: `pad-text ${text ? 'hidden-note' : ''}` }, text || 'This note is empty — tap Edit to write in it.');
+  let shown = !text;
+  const showBtn = text && h('button', { class: 'mini', onclick: () => { shown = !shown; body.classList.toggle('hidden-note', !shown); showBtn.textContent = shown ? 'Hide note' : 'Show note'; } }, 'Show note');
+  body.onclick = () => { if (!shown && text) showBtn.click(); };
+  return h('div', { class: 'face-wrap' },
+    h('div', { class: 'pad-open', style: `--pad:${PAD_COLOURS[hashStr(it.title.toLowerCase()) % PAD_COLOURS.length]}` },
+      spiral(11),
+      h('div', { class: 'pad-paper' },
+        h('span', { class: 'pad-date' }, new Date(it.updated || Date.now()).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' })),
+        h('h2', { class: 'pad-head' }, it.title),
+        body)),
+    h('div', { class: 'face-btns' }, showBtn, text && h('button', { class: 'mini', onclick: () => copy(text, 'Note copied') }, 'Copy note')));
+}
+
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
 // The real document (photo, or PDF page 1) when there is one; otherwise the drawn ID card
 function docFront(it) {
@@ -5328,7 +5393,7 @@ VIEWS.item = () => {
   if (!it.used || Date.now() - it.used > 60000) { it.used = Date.now(); save(); } // for Recent
   const fieldRows = itemFields(it).map(([k, label, kind = '']) => {
     const v = it.fields[k];
-    if (!v) return null;
+    if (!v || (it.type === 'note' && k === 'note')) return null;      // the note itself is on the notepad page
     const secret = kind.includes('secret');
     const multi = kind.includes('multi');
     const valEl = h(multi ? 'pre' : 'span', { class: `field-val ${secret ? 'masked' : ''}` }, secret ? '••••••••••' : v);
@@ -5373,12 +5438,12 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : it.type === 'note' ? notePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
-      !(def.files && it.mode === 'files') &&
+      !(def.files && it.mode === 'files') && !(it.type === 'note' && !fieldRows.filter(Boolean).length) &&
         h('div', { class: 'card' }, fieldRows.length ? fieldRows : h('p', { class: 'muted pad' }, 'No details yet.')),
-      !(def.files && it.mode === 'files') && fieldRows.length > 0 && h('p', { class: 'tap-hint' }, 'Tap any detail to copy it'),
+      !(def.files && it.mode === 'files') && fieldRows.filter(Boolean).length > 0 && h('p', { class: 'tap-hint' }, 'Tap any detail to copy it'),
       it.sub && it.sub.cost > 0 && h('section', { class: 'card sub-box' },
         h('div', {}, h('span', { class: 'cf-cap' }, 'Subscription'), h('b', {}, `${money(it.sub.cost)} `, h('span', { class: 'muted' }, (SUB_EVERY[it.sub.every] || SUB_EVERY.month)[0].toLowerCase()))),
         renewTag(it),
