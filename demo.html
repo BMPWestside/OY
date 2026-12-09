@@ -1458,6 +1458,11 @@ html[data-text="larger"] { font-size: 125%; }
 .card-face.wallet.is-open { animation: wlUp .3s cubic-bezier(.3,.7,.2,1) both; }
 @keyframes wlUp { from { transform: translateY(24px); opacity: .6; } }
 .card-face.wallet.is-open .wl-open { margin-right: 0; }
+.wl-back-card { cursor: default; aspect-ratio: auto; min-height: 220px; }
+.wl-back-card .wl-side { position: relative; inset: auto; min-height: 220px; }
+.wl-back-card .wl-title { white-space: normal; }
+.wl-back-card .wl-val { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wl-back-card .wl-val.secret.shown { white-space: pre-wrap; }
 
 </style>
 </head>
@@ -5151,10 +5156,36 @@ function walletCard(it, open) {
   const card = h('div', { class: `card-face wallet ${open ? 'is-open' : ''}`, style: `--h:${hue}`, role: 'button', tabindex: '0', 'aria-expanded': String(open),
     'aria-label': `${it.title} wallet — ${open ? 'tap to put back' : 'tap to open'}` },
     h('div', { class: 'cf-side wl-side' }, head, body));
-  const toggle = () => { state.walletOpen = open ? null : it.id; buzz(8); render(); };
+  const toggle = () => { if (open) return; buzz(8); go('item', { itemId: it.id, from: null }); };
   card.onclick = toggle;
   card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
   return card;
+}
+// The open wallet page: the back of its card, with a Show button for the hidden details
+function walletBack(it) {
+  const hue = AVATAR_HUES[hashStr(it.title.toLowerCase()) % AVATAR_HUES.length];
+  const fields = itemFields(it).filter(([k]) => String(it.fields[k] || '').trim());
+  const initial = h('span', { class: 'wl-initial' }, (it.title.trim()[0] || '₿').toUpperCase());
+  let shown = false;
+  const vals = [];
+  const rows = fields.slice(0, 6).map(([k, label, kind = '']) => {
+    const secret = kind.includes('secret');
+    const v = String(it.fields[k]);
+    const el = h('span', { class: `wl-val ${secret ? 'secret' : ''}` }, secret ? '••••••••' : v.split('\n')[0]);
+    if (secret) vals.push([el, v]);
+    return h('div', { class: 'wl-row' }, h('span', { class: 'cf-cap' }, label.replace(/ \(.*\)$/, '')), el);
+  });
+  const showBtn = vals.length > 0 && h('button', { class: 'mini', onclick: () => {
+    shown = !shown;
+    vals.forEach(([el, v]) => { el.textContent = shown ? v : '••••••••'; el.classList.toggle('shown', shown); });
+    showBtn.textContent = shown ? 'Hide details' : 'Show details';
+  } }, 'Show details');
+  return h('div', { class: 'face-wrap' },
+    h('div', { class: 'card-face wallet wl-back-card', style: `--h:${hue}` },
+      h('div', { class: 'cf-side wl-side' },
+        h('span', { class: 'wl-head' }, h('span', { class: 'wl-logo' }, logoEl(it, initial, 'wl-site')), h('span', { class: 'wl-title' }, it.title), h('span', { class: 'wl-tag' }, 'WALLET')),
+        h('div', { class: 'wl-rows' }, h('span', { class: 'cf-stripe wl-stripe' }), rows.length ? rows : h('span', { class: 'wl-val' }, 'No details yet')))),
+    h('div', { class: 'face-btns' }, showBtn));
 }
 // Stacked like a wallet: each card shows its top strip; the open one sits on top, the rest stay stacked below
 function walletStack(rows) {
@@ -5528,7 +5559,7 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : it.type === 'note' ? notePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : it.type === 'note' ? notePage(it) : isWalletCat(it.type) ? walletBack(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
       !(def.files && it.mode === 'files') && !(it.type === 'note' && !fieldRows.filter(Boolean).length) &&

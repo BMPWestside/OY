@@ -1444,3 +1444,8 @@ html[data-text="larger"] { font-size: 125%; }
 .card-face.wallet.is-open { animation: wlUp .3s cubic-bezier(.3,.7,.2,1) both; }
 @keyframes wlUp { from { transform: translateY(24px); opacity: .6; } }
 .card-face.wallet.is-open .wl-open { margin-right: 0; }
+.wl-back-card { cursor: default; aspect-ratio: auto; min-height: 220px; }
+.wl-back-card .wl-side { position: relative; inset: auto; min-height: 220px; }
+.wl-back-card .wl-title { white-space: normal; }
+.wl-back-card .wl-val { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wl-back-card .wl-val.secret.shown { white-space: pre-wrap; }
