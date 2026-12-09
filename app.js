@@ -1942,6 +1942,7 @@ VIEWS.category = () => {
       rows.length
         ? (k === 'passport' ? h('div', { class: `pp-shelf ${rows.length === 1 ? 'one' : ''}` }, rows.map((it) => passportCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'licence' ? h('div', { class: 'lic-shelf' }, rows.map((it) => licenceCard(it, () => go('item', { itemId: it.id, from: null }))))
+          : isWalletCat(k) ? h('div', { class: 'wl-shelf' }, rows.map((it) => walletCard(it)))
           : k === 'note' ? h('div', { class: 'pad-shelf' }, rows.map((it) => noteCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'bank' ? h('div', { class: 'lic-shelf' }, rows.map((it) => bankTile(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'medicare' ? h('div', { class: 'lic-shelf' }, rows.map((it) => medicareCard(it, () => go('item', { itemId: it.id, from: null }))))
@@ -2927,6 +2928,37 @@ function notePage(it) {
         h('h2', { class: 'pad-head' }, it.title),
         body)),
     h('div', { class: 'face-btns' }, showBtn, text && h('button', { class: 'mini', onclick: () => copy(text, 'Note copied') }, 'Copy note')));
+}
+
+// ---------- Crypto wallets: cards that turn over to show the details (secrets stay hidden) ----------
+const isWalletCat = (k) => { const d = typeDef(k); return !!(d.custom && /crypto|wallet|bitcoin|coin/i.test(d.label)); };
+function walletCard(it) {
+  const hue = AVATAR_HUES[hashStr(it.title.toLowerCase()) % AVATAR_HUES.length];
+  const fields = itemFields(it).filter(([k]) => String(it.fields[k] || '').trim());
+  const plain = fields.find(([, , kind = '']) => !kind.includes('secret') && !kind.includes('multi'));
+  const short = (v) => { v = String(v).trim(); return v.length > 26 ? `${v.slice(0, 12)}…${v.slice(-8)}` : v; };
+  const initial = h('span', { class: 'wl-initial' }, (it.title.trim()[0] || '₿').toUpperCase());
+  const open = h('button', { class: 'mini wl-open', onclick: (e) => { e.stopPropagation(); go('item', { itemId: it.id, from: null }); } }, 'Open');
+  const front = h('div', { class: 'cf-side cf-front' },
+    h('span', { class: 'cf-top' }, h('span', { class: 'wl-logo' }, logoEl(it, initial, 'wl-site')), h('span', { class: 'wl-tag' }, 'WALLET')),
+    h('span', { class: 'wl-title' }, it.title),
+    plain ? h('span', { class: 'wl-sub' }, h('span', { class: 'cf-cap' }, plain[1].replace(/ \(.*\)$/, '')), short(it.fields[plain[0]])) : h('span', {}),
+    h('span', { class: 'wl-hint' }, 'Tap to turn over ↻'));
+  const back = h('div', { class: 'cf-side cf-back wl-back', 'aria-hidden': 'true' },
+    h('span', { class: 'cf-stripe' }),
+    h('div', { class: 'wl-rows' },
+      fields.length ? fields.slice(0, 5).map(([k, label, kind = '']) => h('div', { class: 'wl-row' },
+        h('span', { class: 'cf-cap' }, label.replace(/ \(.*\)$/, '')),
+        h('span', { class: 'wl-val' }, kind.includes('secret') ? '••••••••' : short(String(it.fields[k]).split('\n')[0]))))
+        : h('span', { class: 'wl-val' }, 'No details yet'),
+      (it.files || []).length > 0 && h('span', { class: 'cf-cap' }, `${it.files.length} file${it.files.length > 1 ? 's' : ''} attached`)),
+    open);
+  const card = h('div', { class: 'card-face wallet', style: `--h:${hue}`, role: 'button', tabindex: '0', 'aria-label': `${it.title} wallet — tap to turn over` },
+    h('div', { class: 'cf-inner' }, front, back));
+  const flip = () => { const f = card.classList.toggle('flipped'); front.setAttribute('aria-hidden', String(f)); back.setAttribute('aria-hidden', String(!f)); buzz(8); };
+  card.onclick = flip;
+  card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } };
+  return card;
 }
 
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
