@@ -1420,3 +1420,27 @@ html[data-text="larger"] { font-size: 125%; }
 .wl-val { font: 600 .85rem/1.2 var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wl-open { justify-self: end; margin-right: 16px; background: rgba(255,255,255,.9); color: #1d222a; }
 .card-face.wallet .wl-open { background: #fff !important; color: #1d222a !important; border-color: transparent !important; font-weight: 700; padding: 7px 16px; opacity: 1; }
+/* wallet stack */
+.wl-stack { display: grid; gap: 14px; }
+.wl-pile { display: grid; }
+.wl-stack .card-face.wallet { max-width: none; perspective: none; }
+.wl-pile .card-face.wallet + .card-face.wallet { margin-top: -47%; }
+
+.wl-pile .card-face.wallet { box-shadow: 0 -6px 14px -8px rgba(0,0,0,.55); border-radius: 18px; transition: transform .15s ease; }
+.wl-pile .card-face.wallet:active { transform: translateY(-4px); }
+.wl-side { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr; gap: 10px; padding: 16px 18px;
+  background:
+    radial-gradient(90% 70% at 100% 0%, hsl(var(--h) 80% 60% / .35), transparent 60%),
+    radial-gradient(70% 60% at 0% 100%, hsl(calc(var(--h) + 60) 80% 55% / .25), transparent 60%),
+    repeating-linear-gradient(60deg, transparent 0 18px, rgba(255,255,255,.03) 18px 19px),
+    linear-gradient(135deg, hsl(var(--h) 40% 26%), hsl(calc(var(--h) + 40) 50% 12%)); }
+.wl-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.wl-head .wl-title { flex: 1; min-width: 0; font: 700 1.15rem/1.2 var(--font-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; }
+.wl-head .wl-logo { width: 36px; height: 36px; flex: none; }
+.wl-front-body { display: grid; align-content: end; }
+.wl-rows { display: grid; gap: 6px; align-content: start; padding: 0; }
+.wl-stripe { height: 30px; margin: 0 -18px 4px; }
+.wl-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.card-face.wallet.is-open { animation: wlUp .3s cubic-bezier(.3,.7,.2,1) both; }
+@keyframes wlUp { from { transform: translateY(24px); opacity: .6; } }
+.card-face.wallet.is-open .wl-open { margin-right: 0; }
