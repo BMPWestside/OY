@@ -1935,6 +1935,7 @@ VIEWS.category = () => {
       rows.length
         ? (k === 'passport' ? h('div', { class: `pp-shelf ${rows.length === 1 ? 'one' : ''}` }, rows.map((it) => passportCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'licence' ? h('div', { class: 'lic-shelf' }, rows.map((it) => licenceCard(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'medicare' ? h('div', { class: 'lic-shelf' }, rows.map((it) => medicareCard(it, () => go('item', { itemId: it.id, from: null }))))
           : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
         : emptyState(k, def.label, add),
       null),
@@ -2804,6 +2805,40 @@ function licencePage(it) {
     h('p', { class: 'lic-note' }, 'Your saved copy in OY! — not an official licence.'));
 }
 
+// ---------- Medicare: a green tile in the folder, a green card when opened (OY!'s own design) ----------
+function medPeople(it) {
+  return String(it.fields.members || '').split('\n').map((l) => l.trim()).filter(Boolean)
+    .map((l, i) => { const m = l.match(/^(\d{1,2})[.)\s]+(.+)$/); return m ? [m[1], m[2].trim()] : [String(i + 1), l]; });
+}
+function medicareCard(it, onclick) {
+  const f = it.fields, e = expiryOf(it), n = medPeople(it).length;
+  return h('button', { class: 'lic-card med-card', onclick, 'aria-label': `${it.title}${f.validTo ? `, valid to ${f.validTo}` : ''} — open` },
+    h('span', { class: 'lic-card-top' },
+      h('span', { class: 'lic-card-title' }, it.title),
+      n > 0 && h('span', { class: 'lic-badges' }, h('span', { class: 'lic-state' }, `${n} ${n === 1 ? 'person' : 'people'}`))),
+    f.validTo && h('span', { class: 'lic-card-exp' }, `Valid to: ${f.validTo}`),
+    licStatus(e),
+    h('span', { class: 'lic-band', 'aria-hidden': 'true' }));
+}
+function medicarePage(it) {
+  const f = it.fields;
+  const num = String(f.number || '').replace(/\s/g, '');
+  const pretty = num.length === 10 ? `${num.slice(0, 4)} ${num.slice(4, 9)} ${num.slice(9)}` : String(f.number || '');
+  const masked = num ? `•••• ••••• ${num.slice(-1)}` : '—';
+  const numEl = h('span', { class: 'med-num' }, masked);
+  let shown = false;
+  const showBtn = num && h('button', { class: 'mini', onclick: () => { shown = !shown; numEl.textContent = shown ? pretty : masked; showBtn.textContent = shown ? 'Hide number' : 'Show number'; } }, 'Show number');
+  const people = medPeople(it);
+  return h('div', { class: 'med-wrap' },
+    h('div', { class: 'med-face' },
+      h('span', { class: 'med-label' }, 'Medicare'),
+      numEl,
+      h('ol', { class: 'med-people' }, people.map(([n, name]) => h('li', {}, h('span', { class: 'med-ref' }, n), h('span', {}, name.toUpperCase())))),
+      f.validTo && h('span', { class: 'med-valid' }, h('small', {}, 'VALID TO'), String(f.validTo))),
+    h('div', { class: 'face-btns' }, showBtn),
+    h('p', { class: 'lic-note med-note' }, 'Your saved copy in OY! — not an official card.'));
+}
+
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
 // The real document (photo, or PDF page 1) when there is one; otherwise the drawn ID card
 function docFront(it) {
@@ -3165,7 +3200,7 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
       !(def.files && it.mode === 'files') &&

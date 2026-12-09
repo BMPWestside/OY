@@ -1318,3 +1318,22 @@ html[data-text="larger"] { font-size: 125%; }
 .lic-exp-row .lic-big { font-size: 1.3rem; }
 .lic-num { gap: 8px; flex-wrap: wrap; }
 .lic-num .mini { padding: 4px 9px; font-size: .72rem; }
+
+/* ---------- Medicare ---------- */
+.med-card { --lic: #1f6b3a; color: #10301c; background: linear-gradient(160deg, #a9dd9c, #8fcf85); border-color: rgba(0,0,0,.12); }
+.med-card .lic-state { color: #10301c; border-color: rgba(16,48,28,.45); }
+.med-card .lic-pill { background: rgba(255,255,255,.75); color: #10301c; }
+.med-card .lic-pill.soon { background: #f6d58a; } .med-card .lic-pill.expired { background: #f3a59d; }
+.med-wrap { display: grid; gap: 10px; justify-items: center; }
+.med-face { position: relative; width: 100%; max-width: 380px; aspect-ratio: 1.586; border-radius: 16px; overflow: hidden; color: #121a14;
+  display: grid; grid-template-rows: auto auto 1fr auto; padding: 5% 6% 5%;
+  background: radial-gradient(110% 80% at 100% 0%, rgba(255,255,255,.35), transparent 55%), linear-gradient(160deg, #b2e2a6, #94d18a);
+  box-shadow: 0 18px 36px -18px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.5); container-type: inline-size; }
+.med-label { justify-self: end; padding: 1.5cqw 3.5cqw; border-radius: 3px; background: #1f6b3a; color: #e9f5d0; font: 700 4.6cqw/1 var(--font-body); }
+.med-num { justify-self: center; margin-top: 4cqw; font: 600 7.4cqw/1 var(--font-mono); letter-spacing: .08em; text-shadow: 0 1px 0 rgba(255,255,255,.55), 0 -1px 0 rgba(0,0,0,.25); }
+.med-people { list-style: none; margin: 4cqw 0 0; padding: 0 0 0 2cqw; display: grid; gap: 1.2cqw; align-content: start; }
+.med-people li { display: flex; gap: 3.5cqw; font: 600 4.4cqw/1.1 var(--font-mono); letter-spacing: .06em; text-shadow: 0 1px 0 rgba(255,255,255,.5); }
+.med-ref { width: 3cqw; }
+.med-valid { justify-self: end; display: flex; align-items: baseline; gap: 2.5cqw; font: 700 5cqw/1 var(--font-mono); letter-spacing: .06em; }
+.med-valid small { font: 500 3.4cqw/1 var(--font-body); letter-spacing: .02em; }
+.med-note { color: var(--muted); }
