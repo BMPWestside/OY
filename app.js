@@ -22,7 +22,7 @@ const TYPES = {
     ['holder', 'Name on card'], ['number', 'Card number', 'secret'], ['expiry', 'Expiry (MM/YY)'],
     ['cvv', 'CVV', 'secret'], ['pin', 'PIN', 'secret'], ['notes', 'Notes', 'multi']] },
   bank:     { label: 'Bank accounts', one: 'bank account', fields: [
-    ['bank', 'Bank'], ['accountName', 'Account name'], ['bsb', 'BSB'], ['accountNumber', 'Account number'],
+    ['bank', 'Bank'], ['url', 'Website (for the logo)'], ['accountName', 'Account name'], ['bsb', 'BSB'], ['accountNumber', 'Account number'],
     ['netbankId', 'Online banking ID'], ['password', 'Password', 'secret'], ['notes', 'Notes', 'multi']] },
   rewards:  { label: 'Reward cards', one: 'reward card', fields: [
     ['program', 'Program (Flybuys, Everyday Rewards, Qantas…)'], ['memberNumber', 'Member number'],
@@ -666,6 +666,13 @@ function normaliseData(d) {
     }
     d.prefs.ppFields = 1;
   }
+  if (!d.prefs.bankUrl) {                 // older bank accounts with their own field list get a Website field once
+    for (const it of d.items) if (it.type === 'bank' && Array.isArray(it.fieldList) && !it.fieldList.some(([k]) => k === 'url')) {
+      const at = it.fieldList.findIndex(([k]) => k === 'bank');
+      it.fieldList.splice(at + 1, 0, ['url', 'Website (for the logo)']);
+    }
+    d.prefs.bankUrl = 1;
+  }
   if (!d.prefs.licFields) {               // older licences with their own field list get the new fields once
     for (const it of d.items) if (it.type === 'licence' && Array.isArray(it.fieldList)) {
       const add = [['conditions', 'Conditions'], ['dob', 'Date of birth'], ['address', 'Address', 'multi']].filter(([k]) => !it.fieldList.some(([x]) => x === k));
@@ -712,7 +719,7 @@ async function startSample() {
     { id: 's2', type: 'login', title: 'myGov', fav: true, updated: now, fields: { url: 'my.gov.au', username: 'sample.user', password: 'Mango-tree-river-1987!' } },
     { id: 's3', type: 'email', title: 'Personal Gmail', updated: now, fields: { address: 'sample.user@gmail.com', password: 'Mango-tree-river-1987!', provider: 'Gmail' } },
     { id: 's4', type: 'card', title: 'CommBank Everyday Visa', updated: now, fields: { holder: 'SAMPLE USER', number: '4111 1111 1111 1111', expiry: '08/29', cvv: '123' } },
-    { id: 's5', type: 'bank', title: 'Savings account', updated: now, fields: { bank: 'Sample Bank', accountName: 'Sample User', bsb: '062-000', accountNumber: '12345678' } },
+    { id: 's5', type: 'bank', title: 'Savings account', updated: now, fields: { bank: 'CommBank', url: 'commbank.com.au', accountName: 'Sample User', bsb: '062-000', accountNumber: '12345678' } },
     { id: 's6', type: 'licence', title: 'NSW driver licence', updated: now, fields: { fullName: 'Sample User', number: '12345678', state: 'NSW', class: 'C', conditions: 'None', dob: '01/01/1985', address: '1 Sample St\nSydney NSW 2000', expiry: soon } },
     { id: 's12', type: 'card', title: 'Travel Mastercard', updated: now - 86400000 * 9, fields: { holder: 'SAMPLE USER', number: '5555 4444 3333 1111', expiry: '09/26' } },
     { id: 's13', type: 'login', title: 'Old forum', updated: now - 86400000 * 30, fields: { url: 'forum.example.com', username: 'sampleuser', password: 'password1' } },
@@ -1935,6 +1942,7 @@ VIEWS.category = () => {
       rows.length
         ? (k === 'passport' ? h('div', { class: `pp-shelf ${rows.length === 1 ? 'one' : ''}` }, rows.map((it) => passportCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'licence' ? h('div', { class: 'lic-shelf' }, rows.map((it) => licenceCard(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'bank' ? h('div', { class: 'lic-shelf' }, rows.map((it) => bankTile(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'medicare' ? h('div', { class: 'lic-shelf' }, rows.map((it) => medicareCard(it, () => go('item', { itemId: it.id, from: null }))))
           : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
         : emptyState(k, def.label, add),
@@ -2839,6 +2847,31 @@ function medicarePage(it) {
     h('p', { class: 'lic-note med-note' }, 'Your saved copy in OY! — not an official card.'));
 }
 
+// ---------- Bank accounts: tiles in the bank's colours, with its logo when logos are on ----------
+function bankLook(it) {
+  const dom = siteDomains(it).find((d) => BANK_LOOK[d]);
+  return dom ? { dom, look: BANK_LOOK[dom] } : { dom: siteDomains(it)[0] || null, look: null };
+}
+function bankTile(it, onclick) {
+  const f = it.fields;
+  const { dom, look } = bankLook(it);
+  const hue = AVATAR_HUES[hashStr(it.title.toLowerCase()) % AVATAR_HUES.length];
+  const style = look ? `--c1:${look[0]};--c2:${look[1]};--ink:${look[2]}` : `--c1:hsl(${hue} 45% 34%);--c2:hsl(${hue + 20} 45% 20%);--ink:#fff`;
+  const bankName = f.bank || BANK_NAME[dom] || '';
+  const initials = h('span', { class: 'bank-initials' }, (bankName || it.title).replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '$');
+  const acc = String(f.accountNumber || '').replace(/\s/g, '');
+  return h('button', { class: 'lic-card bank-tile', style, onclick, 'aria-label': `${it.title}${bankName ? `, ${bankName}` : ''} — open` },
+    h('span', { class: 'lic-card-top' },
+      h('span', { class: 'bank-id' },
+        h('span', { class: 'bank-logo-wrap' }, logoEl(it, initials, 'bank-logo')),
+        h('span', { class: 'bank-names' }, h('span', { class: 'lic-card-title' }, it.title), bankName && h('span', { class: 'bank-sub' }, bankName)))),
+    f.accountName && h('span', { class: 'lic-card-exp' }, f.accountName),
+    (f.bsb || acc) && h('span', { class: 'bank-nums' },
+      f.bsb && h('span', {}, h('small', {}, 'BSB'), f.bsb),
+      acc && h('span', {}, h('small', {}, 'ACC'), `•••• ${acc.slice(-4)}`)),
+    h('span', { class: 'lic-band', 'aria-hidden': 'true' }));
+}
+
 const ID_TITLES = { passport: 'PASSPORT', licence: 'DRIVER LICENCE', medicare: 'MEDICARE', document: 'DOCUMENT' };
 // The real document (photo, or PDF page 1) when there is one; otherwise the drawn ID card
 function docFront(it) {
@@ -2980,6 +3013,7 @@ function siteDomains(it) {
   const add = (d) => { if (d && !out.includes(d)) out.push(d); };
   add(siteDomain(it));
   add(serviceDomain(it.title)); add(bankDomain(it.title));
+  if (it.fields && it.fields.bank) add(bankDomain(it.fields.bank));
   const first = out[0];
   if (first && /\.com\.au$/.test(first)) add(first.replace(/\.com\.au$/, '.com'));   // e.g. apple.com.au → apple.com
   return out;
