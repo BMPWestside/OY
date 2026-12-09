@@ -1367,6 +1367,16 @@ html[data-text="larger"] { font-size: 125%; }
 .bank-nums { display: flex; gap: 18px; font: 600 1rem/1.2 var(--font-mono); letter-spacing: .04em; }
 .bank-nums small { margin-right: 6px; font: 600 .62rem/1 var(--font-body); letter-spacing: .12em; opacity: .75; }
 .bank-tile .lic-card-exp { font-size: 1rem; }
+/* open bank account */
+.bank-face { position: relative; overflow: hidden; width: 100%; max-width: 380px; aspect-ratio: 1.586; border-radius: 18px; padding: 20px 20px 40px;
+  display: grid; grid-template-rows: auto 1fr auto; gap: 8px; color: var(--ink, #fff); --lic: color-mix(in srgb, var(--c2) 70%, #000);
+  background: radial-gradient(110% 80% at 100% 0%, rgba(255,255,255,.2), transparent 55%), repeating-linear-gradient(115deg, transparent 0 14px, rgba(255,255,255,.035) 14px 15px), linear-gradient(140deg, var(--c1), var(--c2));
+  box-shadow: 0 18px 36px -16px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.25); }
+.bank-face-bank { font: 700 1.2rem/1.15 var(--font-body); }
+.bank-face-name { align-self: end; display: grid; gap: 2px; font: 600 1.1rem/1.2 var(--font-body); }
+.bank-face small, .bank-face-nums small { display: block; font: 600 .62rem/1 var(--font-body); letter-spacing: .12em; text-transform: uppercase; opacity: .75; margin-bottom: 3px; }
+.bank-face-nums { display: flex; gap: 26px; }
+.bank-face-nums b { font: 600 1.15rem/1.2 var(--font-mono); letter-spacing: .05em; }
 
 </style>
 </head>
@@ -4955,6 +4965,32 @@ function bankLook(it) {
   const dom = siteDomains(it).find((d) => BANK_LOOK[d]);
   return dom ? { dom, look: BANK_LOOK[dom] } : { dom: siteDomains(it)[0] || null, look: null };
 }
+// The open account: the same colours as its tile, as a big card
+function bankPage(it) {
+  const f = it.fields;
+  const { dom, look } = bankLook(it);
+  const hue = AVATAR_HUES[hashStr(it.title.toLowerCase()) % AVATAR_HUES.length];
+  const style = look ? `--c1:${look[0]};--c2:${look[1]};--ink:${look[2]}` : `--c1:hsl(${hue} 45% 34%);--c2:hsl(${hue + 20} 45% 20%);--ink:#fff`;
+  const bankName = f.bank || BANK_NAME[dom] || '';
+  const initials = h('span', { class: 'bank-initials' }, (bankName || it.title).replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '$');
+  const acc = String(f.accountNumber || '').replace(/\s/g, '');
+  const masked = acc ? `•••• ${acc.slice(-4)}` : '—';
+  const accEl = h('b', {}, masked);
+  let shown = false;
+  const showBtn = acc && h('button', { class: 'mini', onclick: () => { shown = !shown; accEl.textContent = shown ? acc : masked; showBtn.textContent = shown ? 'Hide number' : 'Show number'; } }, 'Show number');
+  const copyBtn = (f.bsb || acc) && h('button', { class: 'mini', onclick: () => copy(`BSB ${f.bsb || ''}  Account ${acc}${f.accountName ? `  Name ${f.accountName}` : ''}`.trim(), 'Account details copied') }, 'Copy BSB & account');
+  return h('div', { class: 'face-wrap' },
+    h('div', { class: 'bank-face', style },
+      h('span', { class: 'bank-id' },
+        h('span', { class: 'bank-logo-wrap' }, logoEl(it, initials, 'bank-logo')),
+        h('span', { class: 'bank-names' }, h('span', { class: 'bank-face-bank' }, bankName || it.title), bankName && h('span', { class: 'bank-sub' }, it.title))),
+      h('span', { class: 'bank-face-name' }, h('small', {}, 'Account name'), f.accountName || '—'),
+      h('span', { class: 'bank-face-nums' },
+        h('span', {}, h('small', {}, 'BSB'), h('b', {}, f.bsb || '—')),
+        h('span', {}, h('small', {}, 'Account number'), accEl)),
+      h('span', { class: 'lic-band', 'aria-hidden': 'true' })),
+    h('div', { class: 'face-btns' }, showBtn, copyBtn));
+}
 function bankTile(it, onclick) {
   const f = it.fields;
   const { dom, look } = bankLook(it);
@@ -5337,7 +5373,7 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
       !(def.files && it.mode === 'files') &&

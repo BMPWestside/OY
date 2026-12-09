@@ -2852,6 +2852,32 @@ function bankLook(it) {
   const dom = siteDomains(it).find((d) => BANK_LOOK[d]);
   return dom ? { dom, look: BANK_LOOK[dom] } : { dom: siteDomains(it)[0] || null, look: null };
 }
+// The open account: the same colours as its tile, as a big card
+function bankPage(it) {
+  const f = it.fields;
+  const { dom, look } = bankLook(it);
+  const hue = AVATAR_HUES[hashStr(it.title.toLowerCase()) % AVATAR_HUES.length];
+  const style = look ? `--c1:${look[0]};--c2:${look[1]};--ink:${look[2]}` : `--c1:hsl(${hue} 45% 34%);--c2:hsl(${hue + 20} 45% 20%);--ink:#fff`;
+  const bankName = f.bank || BANK_NAME[dom] || '';
+  const initials = h('span', { class: 'bank-initials' }, (bankName || it.title).replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '$');
+  const acc = String(f.accountNumber || '').replace(/\s/g, '');
+  const masked = acc ? `•••• ${acc.slice(-4)}` : '—';
+  const accEl = h('b', {}, masked);
+  let shown = false;
+  const showBtn = acc && h('button', { class: 'mini', onclick: () => { shown = !shown; accEl.textContent = shown ? acc : masked; showBtn.textContent = shown ? 'Hide number' : 'Show number'; } }, 'Show number');
+  const copyBtn = (f.bsb || acc) && h('button', { class: 'mini', onclick: () => copy(`BSB ${f.bsb || ''}  Account ${acc}${f.accountName ? `  Name ${f.accountName}` : ''}`.trim(), 'Account details copied') }, 'Copy BSB & account');
+  return h('div', { class: 'face-wrap' },
+    h('div', { class: 'bank-face', style },
+      h('span', { class: 'bank-id' },
+        h('span', { class: 'bank-logo-wrap' }, logoEl(it, initials, 'bank-logo')),
+        h('span', { class: 'bank-names' }, h('span', { class: 'bank-face-bank' }, bankName || it.title), bankName && h('span', { class: 'bank-sub' }, it.title))),
+      h('span', { class: 'bank-face-name' }, h('small', {}, 'Account name'), f.accountName || '—'),
+      h('span', { class: 'bank-face-nums' },
+        h('span', {}, h('small', {}, 'BSB'), h('b', {}, f.bsb || '—')),
+        h('span', {}, h('small', {}, 'Account number'), accEl)),
+      h('span', { class: 'lic-band', 'aria-hidden': 'true' })),
+    h('div', { class: 'face-btns' }, showBtn, copyBtn));
+}
 function bankTile(it, onclick) {
   const f = it.fields;
   const { dom, look } = bankLook(it);
@@ -3234,7 +3260,7 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
       !(def.files && it.mode === 'files') &&
