@@ -1449,3 +1449,13 @@ html[data-text="larger"] { font-size: 125%; }
 .wl-back-card .wl-title { white-space: normal; }
 .wl-back-card .wl-val { white-space: pre-wrap; overflow-wrap: anywhere; }
 .wl-back-card .wl-val.secret.shown { white-space: pre-wrap; }
+/* bank accounts: grouped stacks */
+.bank-groups { display: grid; gap: 22px; }
+.bank-group { display: grid; gap: 10px; }
+.bank-group-head { display: flex; align-items: baseline; justify-content: space-between; font: 700 1.05rem/1.2 var(--font-body); margin: 0 4px; }
+.bank-group-head span { font: 500 .8rem/1 var(--font-body); color: var(--muted); }
+.bank-stack { display: grid; }
+.bank-stack .bank-tile { height: 200px; align-content: start; box-shadow: 0 -6px 14px -8px rgba(0,0,0,.55); }
+.bank-stack .bank-tile .bank-nums { margin-top: auto; }
+.bank-stack .bank-tile + .bank-tile { margin-top: -122px; }
+.bank-stack .bank-tile:active { transform: translateY(-4px); }

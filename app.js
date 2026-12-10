@@ -1944,7 +1944,7 @@ VIEWS.category = () => {
           : k === 'licence' ? h('div', { class: 'lic-shelf' }, rows.map((it) => licenceCard(it, () => go('item', { itemId: it.id, from: null }))))
           : isWalletCat(k) ? walletStack(rows)
           : k === 'note' ? h('div', { class: 'pad-shelf' }, rows.map((it) => noteCover(it, () => go('item', { itemId: it.id, from: null }))))
-          : k === 'bank' ? h('div', { class: 'lic-shelf' }, rows.map((it) => bankTile(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'bank' ? bankStack(rows)
           : k === 'medicare' ? h('div', { class: 'lic-shelf' }, rows.map((it) => medicareCard(it, () => go('item', { itemId: it.id, from: null }))))
           : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
         : emptyState(k, def.label, add),
@@ -2879,6 +2879,21 @@ function bankPage(it) {
         h('span', {}, h('small', {}, 'Account number'), accEl)),
       h('span', { class: 'lic-band', 'aria-hidden': 'true' })),
     h('div', { class: 'face-btns' }, showBtn, copyBtn));
+}
+// Grouped by bank (A–Z), each bank's accounts stacked like a wallet, in name order
+function bankStack(rows) {
+  const groups = new Map();
+  for (const it of rows) {
+    const name = (it.fields.bank || BANK_NAME[bankLook(it).dom] || 'Other').trim();
+    const key = name.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { name, items: [] });
+    groups.get(key).items.push(it);
+  }
+  const sorted = [...groups.values()].sort((a, b) => (a.name === 'Other') - (b.name === 'Other') || a.name.localeCompare(b.name));
+  return h('div', { class: 'bank-groups' }, sorted.map((g) => h('section', { class: 'bank-group' },
+    h('h2', { class: 'bank-group-head' }, g.name, h('span', {}, g.items.length > 1 ? `${g.items.length} accounts` : '1 account')),
+    h('div', { class: 'bank-stack' }, g.items.sort((a, b) => a.title.localeCompare(b.title))
+      .map((it) => bankTile(it, () => go('item', { itemId: it.id, from: null })))))));
 }
 function bankTile(it, onclick) {
   const f = it.fields;
