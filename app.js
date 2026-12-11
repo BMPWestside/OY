@@ -2,6 +2,7 @@
 import * as C from './crypto.js';
 import * as S from './store.js';
 import * as SC from './scan.js';
+import QR from './vendor/qrcode/qrcode.mjs';
 
 // ---------------- Categories ----------------
 // 'files' categories can hold photos / PDFs (front and back of a card, scans).
@@ -35,7 +36,7 @@ const TYPES = {
     ['name', 'Person or business name'], ['tfn', 'TFN', 'secret'], ['abn', 'ABN'], ['acn', 'ACN'],
     ['gst', 'GST registered from'], ['notes', 'Notes', 'multi']] },
   wifi:     { label: 'Wi‑Fi', one: 'Wi‑Fi network', fields: [
-    ['ssid', 'Network name'], ['password', 'Password', 'secret'], ['notes', 'Notes', 'multi']] },
+    ['ssid', 'Network name'], ['password', 'Password', 'secret'], ['security', 'Security (WPA, WEP or none)'], ['notes', 'Notes', 'multi']] },
   note:     { label: 'Secure notes', one: 'note', fields: [
     ['note', 'Note', 'multi secret']] },
   document: { label: 'Other documents', one: 'document', files: true, fields: [
@@ -445,8 +446,8 @@ async function withBusy(msg, fn) {
 
 // ---------------- Saving & syncing ----------------
 async function save() {
-  if (state.account && state.account.id === 'sample') { await C.sealData(state.file, state.session, state.data); return; }
-  await C.sealData(state.file, state.session, state.data);
+  if (state.account && state.account.id === 'sample') { await C.sealData(state.file, state.session, fullData()); return; }
+  await C.sealData(state.file, state.session, fullData());
   await S.local.put(state.account.id, state.file);
   if (!isDrive()) { state.sync = 'local'; return; }
   state.sync = 'saving'; updateSyncBadge();
@@ -479,7 +480,7 @@ function updateSyncBadge() { const b = document.getElementById('sync'); if (b) b
 function lock(msg) {
   if (state.screen === 'edit') discardDraftFiles(state.draft);
   C.lockSession(state.session);
-  Object.assign(state, { session: null, data: null, itemId: null, draft: null, query: '', arranging: null, tourStep: null });
+  Object.assign(state, { session: null, data: null, hidden: null, itemId: null, draft: null, query: '', arranging: null, tourStep: null });
   document.querySelectorAll('.overlay').forEach((o) => o.remove());
   go('unlock');
   if (msg) toast(msg);
@@ -556,7 +557,7 @@ async function linkToDrive(acc) {
   const from = state.account.id;
   let ok = true;
   await withBusy('Moving your vault to Google Drive…', async () => {
-    for (const it of state.data.items) for (const id of attIdsOf(it)) {
+    for (const it of fullData().items) for (const id of attIdsOf(it)) {
       const box = await S.local.get(`${from}:att:${id}`);
       if (box) await S.attPut(acc.id, id, box, acc.email);
     }
@@ -567,7 +568,7 @@ async function linkToDrive(acc) {
   });
   if (!ok) return toast('Moved, but the upload has not finished. It will retry automatically.', 'err');
   // Clean up the old device-only copy now that Drive has it
-  for (const it of state.data.items) for (const id of attIdsOf(it)) await S.local.del(`${from}:att:${id}`).catch(() => {});
+  for (const it of fullData().items) for (const id of attIdsOf(it)) await S.local.del(`${from}:att:${id}`).catch(() => {});
   await S.local.del(from).catch(() => {});
   try { const b = localStorage.getItem(`oy.bio.${from}`); if (b) { localStorage.setItem(`oy.bio.${acc.id}`, b); localStorage.removeItem(`oy.bio.${from}`); } } catch {}
   render();
@@ -620,7 +621,8 @@ async function restoreBackup({ replacingCurrent = false } = {}) {
         if (state.session) C.lockSession(state.session);
         const attachments = file.attachments || {};
         delete file.attachments;
-        Object.assign(state, { file, session: res.session, data: normaliseData(res.data) });
+        Object.assign(state, { file, session: res.session, data: normaliseData(res.data), hidden: null });
+        travelSplit();
         await withBusy('Restoring…', async () => {
           for (const [id, box] of Object.entries(attachments)) {
             if (!box) continue;
@@ -849,7 +851,8 @@ function bioDisable() { try { localStorage.removeItem(bioKey()); } catch {} }
 
 // Shared finish for every way of unlocking: open the padlock, swap "Only You" → "Can See", then go in
 async function unlockSuccess(res) {
-  Object.assign(state, { session: res.session, data: normaliseData(res.data) });
+  Object.assign(state, { session: res.session, data: normaliseData(res.data), hidden: null });
+  travelSplit();
   if (state.data.prefs.icons && state.data.prefs.icons !== savedIconStyle()) { try { localStorage.setItem('oy.icons', state.data.prefs.icons); } catch {} applyIconStyle(state.data.prefs.icons); }
   if (state.data.prefs.appearance && state.data.prefs.appearance !== savedAppearance()) { try { localStorage.setItem('oy.appearance', state.data.prefs.appearance); } catch {} applyTheme(savedTheme()); }
   if (state.data.prefs.text && state.data.prefs.text !== savedText()) { try { localStorage.setItem('oy.text', state.data.prefs.text); } catch {} applyText(state.data.prefs.text); }
@@ -871,6 +874,8 @@ async function unlockSuccess(res) {
   }
   resetIdle();
   purgeBin().then((n) => { if (n) save(); });
+  setTimeout(() => { if (state.session && state.screen === 'vault' && !document.querySelector('.overlay')) showExpiryAlerts(); }, 1400);
+  setTimeout(() => autoBreachCheck(), 2500);
   if (state.pendingLink) return linkToDrive(state.pendingLink);
   if (isDrive() && S.hasToken() && state.sync !== 'saved') save();
 }
@@ -979,7 +984,8 @@ VIEWS.recover = () => {
     try {
       const res = await withBusy('Checking recovery key…', () => C.unlockWithRecovery(state.file, rk.value));
       await withBusy('Setting new password…', () => C.changePassword(state.file, res.session, pw.input.value));
-      Object.assign(state, { session: res.session, data: normaliseData(res.data) });
+      Object.assign(state, { session: res.session, data: normaliseData(res.data), hidden: null });
+      travelSplit();
       await withBusy('Saving…', persistKeysOnly);
       go('vault'); resetIdle(); toast('New master password set');
     } catch { toast('That recovery key is not right', 'err'); }
@@ -1403,7 +1409,7 @@ function onHome(k) {
   return k !== 'document' && !customCats().some((c) => c.id === k);
 }
 function allHomeKeys() {
-  return [...HOME_KEYS.filter((k) => k !== 'more' && (!allFolderKeys().includes(k) || onHome(k))), ...allFolderKeys().filter((k) => !HOME_KEYS.includes(k) && onHome(k)), 'more'];
+  return travelFilter([...HOME_KEYS.filter((k) => k !== 'more' && (!allFolderKeys().includes(k) || onHome(k))), ...allFolderKeys().filter((k) => !HOME_KEYS.includes(k) && onHome(k)), 'more']);
 }
 function tileIcon(k) {
   if (TYPES[k] || SPECIAL[k] || k === 'more') return k;
@@ -1516,6 +1522,7 @@ VIEWS.vault = () => {
     !arranging && h('button', { class: 'sync-bar', hidden: !(isDrive() && !S.hasToken()), onclick: reconnectDrive },
       icon('recent', 'ico'), h('span', {}, 'Sync paused — tap to reconnect Google Drive')),
     !arranging && backupNudge(),
+    !arranging && travelOn() && h('button', { class: 'travel-bar', onclick: () => go('settings') }, svgEl('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>', 'travel-ico'), h('span', {}, 'Travel mode is on')),
     grid,
     arranging && h('button', { class: 'btn link subtle reset-order', onclick: () => { state.arranging = allHomeKeys(); render(); } }, 'Reset to original order'));
 };
@@ -1556,7 +1563,11 @@ const pull = {
 };
 function startArrange() { state.arranging = homeOrder(); render(); toast('Drag icons to move them, then tap Done'); }
 async function finishArrange() {
-  state.data.prefs.order = state.arranging;
+  // folders hidden by travel mode keep their old place
+  const old = state.data.prefs.order || [], hide = travelHide();
+  const next = [...state.arranging];
+  old.forEach((k, i) => { if (hide.has(k) && !next.includes(k)) next.splice(Math.min(i, next.length), 0, k); });
+  state.data.prefs.order = next;
   state.arranging = null;
   render();
   await save();
@@ -1736,7 +1747,7 @@ function openMore() {
     return h('div', { class: 'more-row-wrap' }, main, pin);
   };
   // every folder that is not on the home screen: Other documents, custom categories and any built-in type moved here
-  const inMore = allFolderKeys().filter((k) => !onHome(k))
+  const inMore = travelFilter(allFolderKeys()).filter((k) => !onHome(k))
     .sort((a, b) => (a === 'document' ? -1 : b === 'document' ? 1 : typeDef(a).label.localeCompare(typeDef(b).label)));
   const total = subsTotal();
   const subsRow = h('div', { class: 'more-row-wrap' }, h('button', { class: 'more-row', onclick: () => { close(); go('category', { category: 'subs', from: null }); } },
@@ -1847,8 +1858,8 @@ async function sha1Hex(text) {
   const d = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 }
-async function checkBreaches() {
-  const items = state.data.items.filter((it) => { const k = passwordKey(it); return k && it.fields[k] && it.type !== 'rewards'; });
+async function checkBreaches(only = null, { quiet = false } = {}) {
+  const items = (only || state.data.items).filter((it) => { const k = passwordKey(it); return k && it.fields[k] && it.type !== 'rewards'; });
   const byPrefix = new Map();
   for (const it of items) {
     const pw = it.fields[passwordKey(it)];
@@ -1859,7 +1870,7 @@ async function checkBreaches() {
   }
   let found = 0, done = 0;
   for (const [pre, list] of byPrefix) {
-    state.busy = `Checking… ${Math.round((done++ / byPrefix.size) * 100)}%`; render();
+    if (!quiet) { state.busy = `Checking… ${Math.round((done++ / byPrefix.size) * 100)}%`; render(); }
     const r = await fetch(`https://api.pwnedpasswords.com/range/${pre}`, { headers: { 'Add-Padding': 'true' }, referrerPolicy: 'no-referrer' });
     if (!r.ok) throw new Error('The leak check service did not answer. Try again later.');
     const counts = new Map();
@@ -1870,7 +1881,7 @@ async function checkBreaches() {
       if (n > 0) found++;
     }
   }
-  state.data.prefs.breachAt = Date.now();
+  if (!only && state.data) state.data.prefs.breachAt = Date.now();
   return { checked: items.length, found };
 }
 function breachButton() {
@@ -1935,7 +1946,9 @@ VIEWS.category = () => {
   const add = () => showFact(() => go('edit', { itemId: null, draft: { id: uid(), type: k, title: '', fav: false, fields: {}, files: [] } }));
   return h('div', { class: 'screen' },
     topBar(def.label, iconBtn('back', 'Back', () => go('vault')),
-      custom ? h('button', { class: 'icon-btn text', onclick: () => categoryEditor(custom) }, 'Edit') : null, { large: true }),
+      custom ? h('button', { class: 'icon-btn text', onclick: () => categoryEditor(custom) }, 'Edit')
+        : k === 'login' && rows.length ? iconBtn(loginView() === 'grid' ? 'list' : 'grid', loginView() === 'grid' ? 'Show as a list' : 'Show as a grid',
+          async () => { state.data.prefs.loginView = loginView() === 'grid' ? 'list' : 'grid'; render(); await save(); }) : null, { large: true }),
     h('div', { class: 'content' },
       largeTitle(def.label, typeIcon(k)),
       rows.length > 0 && healthCard(rows, k),
@@ -1946,6 +1959,8 @@ VIEWS.category = () => {
           : k === 'note' ? h('div', { class: 'pad-shelf' }, rows.map((it) => noteCover(it, () => go('item', { itemId: it.id, from: null }))))
           : k === 'bank' ? bankStack(rows)
           : k === 'medicare' ? h('div', { class: 'lic-shelf' }, rows.map((it) => medicareCard(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'wifi' ? h('div', { class: 'lic-shelf' }, rows.map((it) => wifiTile(it, () => go('item', { itemId: it.id, from: null }))))
+          : k === 'login' && loginView() === 'grid' ? loginGrid(rows)
           : h('ul', { class: 'list' }, rows.map((it) => itemRow(it))))
         : emptyState(k, def.label, add),
       null),
@@ -2286,7 +2301,7 @@ async function exportBackup() {
   const attachments = {};
   try {
     await withBusy('Preparing backup…', async () => {
-      for (const it of state.data.items) for (const id of attIdsOf(it)) {
+      for (const it of fullData().items) for (const id of attIdsOf(it)) {
         attachments[id] = state.account.id === 'sample' ? memAtt.get(id) : await S.attGet(state.account.id, id, hint());
       }
     });
@@ -2351,12 +2366,17 @@ function csvToLogins(text) {
   const head = rows[0].map((c) => c.trim().toLowerCase());
   const col = (...names) => head.findIndex((c) => names.includes(c));
   const ci = { title: col('title', 'name'), url: col('url', 'login_uri', 'website', 'web site', 'login url'), user: col('username', 'login_username', 'user name', 'login', 'email'),
-    pw: col('password', 'login_password'), notes: col('notes', 'note', 'extra', 'comments'), type: col('type') };
+    pw: col('password', 'login_password'), notes: col('notes', 'note', 'extra', 'comments'), type: col('type'),
+    otp: col('otpauth', 'login_totp', 'totp', 'otp', 'one-time password'), fav: col('favorite', 'favourite') };
   if (ci.pw < 0) return null;
   const out = [];
   for (const r of rows.slice(1)) {
-    if (ci.type >= 0 && r[ci.type] && !/login/i.test(r[ci.type])) continue;   // Bitwarden: skip cards, notes etc.
     const g = (i) => (i >= 0 ? String(r[i] || '').trim() : '');
+    if (ci.type >= 0 && /^note$/i.test(g(ci.type)) && g(ci.title)) {     // Bitwarden secure note
+      out.push({ id: uid(), type: 'note', title: g(ci.title), fav: g(ci.fav) === '1', fields: { notes: r[ci.notes] || '' }, files: [], updated: Date.now(), created: Date.now() });
+      continue;
+    }
+    if (ci.type >= 0 && r[ci.type] && !/login/i.test(r[ci.type])) continue;   // Bitwarden: skip cards, identities
     const pw = ci.pw >= 0 ? String(r[ci.pw] || '') : '';
     const user = g(ci.user), url = g(ci.url);
     if (!pw && !user) continue;
@@ -2364,7 +2384,10 @@ function csvToLogins(text) {
     if (!title) { try { title = new URL(/^https?:/i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, ''); } catch { title = user || 'Login'; } }
     const fields = {};
     if (url) fields.url = url; if (user) fields.username = user; if (pw) fields.password = pw; if (g(ci.notes)) fields.notes = r[ci.notes];
-    out.push({ id: uid(), type: 'login', title, fav: false, fields, files: [], updated: Date.now(), created: Date.now() });
+    const it = { id: uid(), type: 'login', title, fav: /^(1|true|yes)$/i.test(g(ci.fav)), fields, files: [], updated: Date.now(), created: Date.now() };
+    if (pw) { it.pwAt = Date.now(); it.pwGuess = true; }
+    if (g(ci.otp)) { fields.otp = g(ci.otp); it.fieldList = [...typeDef('login').fields.slice(0, 3), ['otp', 'One-time code key', 'secret'], typeDef('login').fields[3]]; }
+    out.push(it);
   }
   return out;
 }
@@ -2378,7 +2401,7 @@ async function importCsv() {
   if (found === null) return toast('That file has no Password column. Export a CSV from your old password app first.', 'err');
   const key = (it) => [it.title.toLowerCase(), (it.fields.username || '').toLowerCase(), (it.fields.url || '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')].join('|');
   const have = new Set(state.data.items.filter((it) => it.type === 'login').map(key));
-  const fresh = found.filter((it) => !have.has(key(it)));
+  const fresh = found.filter((it) => it.type !== 'login' || (!have.has(key(it)) && have.add(key(it))));
   if (!fresh.length) return toast(found.length ? 'Everything in that file is already in your vault' : 'No logins found in that file');
   const ok = await confirmBox(`Import ${fresh.length} login${fresh.length > 1 ? 's' : ''}?`,
     `${found.length - fresh.length ? `${found.length - fresh.length} already in your vault will be skipped. ` : ''}They go into Logins. Afterwards, delete the CSV file — it isn’t encrypted.`, 'Import');
@@ -2386,7 +2409,8 @@ async function importCsv() {
   state.data.items.push(...fresh);
   await withBusy('Encrypting…', save);
   go('category', { category: 'login' });
-  toast(`${fresh.length} login${fresh.length > 1 ? 's' : ''} imported`);
+  toast(`${fresh.length} item${fresh.length > 1 ? 's' : ''} imported`);
+  checkImportedLeaks(fresh);
 }
 
 // ---------- 6. Renewal reminders in the phone's Calendar (.ics) ----------
@@ -2459,6 +2483,265 @@ VIEWS.kit = () => {
 };
 
 function findItem(id) { return state.data.items.find((i) => i.id === id); }
+
+// ---------- Travel mode: chosen folders disappear from OY! until it's turned off ----------
+// Hidden items stay in the encrypted vault (save() writes them back), but are kept out of every
+// screen, search, count and health score while travel mode is on, on every device.
+function travelHide() { const t = state.data && state.data.prefs.travel; return t && t.on ? new Set(t.hide || []) : new Set(); }
+function travelOn() { return travelHide().size > 0; }
+function travelFilter(keys) { const hide = travelHide(); return hide.size ? keys.filter((k) => !hide.has(k)) : keys; }
+function travelSplit() {
+  state.hidden = { items: [], bin: [] };
+  const hide = travelHide();
+  if (!hide.size) return;
+  state.hidden.items = state.data.items.filter((it) => hide.has(it.type));
+  state.data.items = state.data.items.filter((it) => !hide.has(it.type));
+  state.hidden.bin = (state.data.bin || []).filter((b) => hide.has(b.item.type));
+  state.data.bin = (state.data.bin || []).filter((b) => !hide.has(b.item.type));
+}
+function travelMerge() {
+  const hd = state.hidden;
+  if (hd) { state.data.items.push(...hd.items); state.data.bin = [...(state.data.bin || []), ...hd.bin]; }
+  state.hidden = { items: [], bin: [] };
+}
+// The whole vault, including anything travel mode is hiding: this is what gets encrypted and saved
+function fullData() {
+  const hd = state.hidden;
+  if (!hd || (!hd.items.length && !hd.bin.length)) return state.data;
+  return { ...state.data, items: [...state.data.items, ...hd.items], bin: [...(state.data.bin || []), ...hd.bin] };
+}
+const TRAVEL_SUGGEST = (k) => ['bank', 'card', 'taxid'].includes(k) || isWalletCat(k);
+function travelPicker(then) {
+  const prefs = state.data.prefs;
+  const chosen = new Set((prefs.travel && prefs.travel.hide) || allFolderKeys().filter(TRAVEL_SUGGEST));
+  const count = (k) => state.data.items.filter((it) => it.type === k).length;
+  const rows = allFolderKeys().map((k) => {
+    const box = h('input', { type: 'checkbox', checked: chosen.has(k), onchange: (e) => { e.target.checked ? chosen.add(k) : chosen.delete(k); } });
+    return h('label', { class: 'pick-row' }, catIcon(tileIcon(k), 'ico more-ico'), h('span', { class: 'more-label' }, typeDef(k).label),
+      h('span', { class: 'more-count' }, count(k) || ''), box);
+  });
+  modal('Hide while travelling', h('div', { class: 'pick-list' }, rows), (close) => [
+    h('button', { class: 'btn ghost', onclick: close }, 'Cancel'),
+    h('button', { class: 'btn gold', onclick: async () => {
+      prefs.travel = { ...(prefs.travel || {}), on: false, hide: allFolderKeys().filter((k) => chosen.has(k)) };
+      close(); await save(); render(); if (then) then();
+    } }, 'Save')
+  ]);
+}
+async function travelTurnOn() {
+  const t = state.data.prefs.travel;
+  if (!t || !(t.hide || []).length) return travelPicker(travelTurnOn);
+  const names = t.hide.map((k) => typeDef(k).label);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  if (!(await confirmBox('Turn on travel mode?', `${list} will disappear from OY! on all your devices until you turn travel mode off with your master password.`, 'Turn on'))) return;
+  t.on = true;
+  travelSplit();
+  await save(); render(); toast('Travel mode on');
+}
+function travelTurnOff() {
+  const pw = passwordInput({ placeholder: 'Master password', autocomplete: 'current-password' });
+  modal('Turn off travel mode', h('div', { class: 'stack' }, pw.el), (close) => [
+    h('button', { class: 'btn ghost', onclick: close }, 'Cancel'),
+    h('button', { class: 'btn gold', onclick: async () => {
+      try { await withBusy('Checking…', () => C.unlockWithPassword(state.file, pw.input.value)); }
+      catch { return toast('That password is not right', 'err'); }
+      close();
+      travelMerge();
+      state.data.prefs.travel.on = false;
+      await save(); render(); toast('Travel mode off — everything is back');
+    } }, 'Turn off')
+  ]);
+}
+
+// ---------- Leaked password checks (Have I Been Pwned, k-anonymity) ----------
+const BREACH_EVERY = 7 * 86400000;
+function leakToast(list) {
+  let t = document.querySelector('.toast');
+  if (!t) { t = h('div', { class: 'toast', role: 'status' }); document.body.append(t); }
+  t.replaceChildren(h('span', {}, list.length === 1 ? `${list[0].title}: password found in a data leak` : `${list.length} passwords found in data leaks`),
+    h('button', { class: 'toast-undo', onclick: () => { t.classList.remove('show'); go('category', { category: 'health', healthCat: null, healthTab: 'leaked', from: null }); } }, 'Show'));
+  t.className = 'toast show has-undo err';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 7000);
+}
+// Once a week after unlocking, quietly in the background
+async function autoBreachCheck() {
+  if (!state.data || PREVIEW || !navigator.onLine || state.data.prefs.autoBreach === false) return;
+  if (state.data.prefs.breachAt && Date.now() - state.data.prefs.breachAt < BREACH_EVERY) return;
+  const before = new Set(state.data.items.filter(leaked).map((it) => it.id));
+  try { await checkBreaches(null, { quiet: true }); } catch { return; }
+  if (!state.data) return;
+  const fresh = state.data.items.filter((it) => leaked(it) && !before.has(it.id));
+  await save();
+  if (fresh.length) { leakToast(fresh); if (['vault', 'category'].includes(state.screen) && !document.querySelector('.overlay')) render(); }
+}
+async function checkImportedLeaks(list) {
+  if (PREVIEW || !navigator.onLine || state.data.prefs.autoBreach === false) return;
+  const logins = list.filter((it) => passwordKey(it));
+  if (!logins.length) return;
+  try { await checkBreaches(logins, { quiet: true }); } catch { return; }
+  if (!state.data) return;
+  await save();
+  const bad = logins.filter((it) => findItem(it.id) && leaked(it));
+  if (bad.length) { leakToast(bad); if (state.screen === 'category' && !document.querySelector('.overlay')) render(); }
+}
+// Straight after a new or changed password is saved
+async function checkOneLeak(item) {
+  if (!state.data || PREVIEW || !navigator.onLine || state.data.prefs.autoBreach === false) return;
+  try { await checkBreaches([item], { quiet: true }); } catch { return; }
+  if (!state.data || !findItem(item.id)) return;
+  await save();
+  if (leaked(item)) {
+    leakToast([item]);
+    if (state.screen === 'item' && state.itemId === item.id && !document.querySelector('.overlay')) render();
+  }
+}
+function leakBanner(it) {
+  if (!leaked(it)) return null;
+  const url = it.fields.url;
+  return h('div', { class: 'leak-banner', role: 'alert' }, icon('shield', 'ico'),
+    h('span', {}, h('b', {}, 'Found in a data leak'),
+      h('span', {}, `This password appears in ${it.pwned.n.toLocaleString()} leak${it.pwned.n === 1 ? '' : 's'}. Change it on the website, then tap Edit to save the new one.`)),
+    url && h('a', { class: 'mini', href: /^https?:\/\//i.test(url) ? url : `https://${url}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open site'));
+}
+
+// ---------- Expiry alerts: shown when you open OY! a month, a week and on the day an ID runs out ----------
+const ALERT_TYPES = ['passport', 'licence', 'medicare', 'document'];
+function dueAlerts() {
+  const seen = state.data.prefs.alerted || {};
+  return state.data.items.filter((it) => ALERT_TYPES.includes(it.type)).map((it) => {
+    const e = expiryOf(it);
+    if (!e) return null;
+    const stage = e.days < 0 ? 'expired' : e.days <= 7 ? 'week' : e.days <= 31 ? 'month' : null;
+    if (!stage || (stage === 'expired' && e.days < -60)) return null;      // long-expired IDs don't keep nagging
+    const key = `${stage}|${e.date.getFullYear()}-${e.date.getMonth() + 1}-${e.date.getDate()}`;
+    return seen[it.id] === key ? null : { it, e, key };
+  }).filter(Boolean).sort((a, b) => a.e.days - b.e.days);
+}
+function showExpiryAlerts() {
+  if (!state.data || state.data.prefs.expiryAlerts === false) return;
+  const due = dueAlerts();
+  if (!due.length) return;
+  const mark = async () => {
+    state.data.prefs.alerted = { ...(state.data.prefs.alerted || {}), ...Object.fromEntries(due.map((x) => [x.it.id, x.key])) };
+    await save();
+  };
+  const when = (e) => e.days < 0 ? `Expired ${Math.abs(e.days)} day${Math.abs(e.days) === 1 ? '' : 's'} ago`
+    : e.days === 0 ? 'Expires today' : `Expires in ${e.days} day${e.days === 1 ? '' : 's'}`;
+  const rows = due.map(({ it, e }) => h('button', { class: 'alert-row', onclick: async () => { close(); await mark(); go('item', { itemId: it.id, from: null }); } },
+    catIcon(typeIcon(it.type), 'ico more-ico'),
+    h('span', { class: 'alert-text' }, h('b', {}, it.title), h('span', {}, `${when(e)} · ${e.date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`)),
+    h('span', { class: `tag tag-${e.status}` }, e.status === 'expired' ? 'Expired' : `${e.days}d`)));
+  const close = modal(due.some((x) => x.e.days < 0) ? 'Time to renew' : 'Renew soon', h('div', { class: 'alert-list' }, rows), (c) => [
+    h('button', { class: 'btn ghost', onclick: async () => { c(); await mark(); } }, 'OK'),
+    h('button', { class: 'btn gold', onclick: async () => { c(); await mark(); calendarReminders(due.map((x) => x.it)); } }, 'Remind me in Calendar')
+  ]);
+}
+
+// ---------- Import from another password app ----------
+const IMPORT_FROM = {
+  apple: ['Apple Passwords', ['On a Mac, open the Passwords app.', 'Choose File → Export All Passwords to File.', 'Save the file, then choose it here.']],
+  chrome: ['Chrome', ['On a computer, open Chrome’s Google Password Manager.', 'Go to Settings → Export passwords → Download file.', 'Choose the file here.']],
+  bitwarden: ['Bitwarden', ['In Bitwarden, open Tools (or Settings) → Export vault.', 'Pick the .csv format and export.', 'Choose the file here.']],
+  other: ['Another app', ['Export a CSV file from your old password app.', 'It needs at least a Password column.', 'Choose the file here.']]
+};
+function importSheet() {
+  let pick = 'apple';
+  const steps = h('ol', { class: 'import-steps' });
+  const tabs = h('div', { class: 'seg seg-sm import-tabs', role: 'radiogroup', 'aria-label': 'Import from' });
+  const draw = () => {
+    tabs.replaceChildren(...Object.entries(IMPORT_FROM).map(([k, [label]]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(pick === k),
+      class: `seg-opt ${pick === k ? 'on' : ''}`, onclick: () => { pick = k; draw(); } }, label.replace('Apple Passwords', 'Apple').replace('Another app', 'Other'))));
+    steps.replaceChildren(...IMPORT_FROM[pick][1].map((t) => h('li', {}, t)));
+  };
+  draw();
+  modal('Import passwords', h('div', { class: 'stack' }, tabs, steps), (close) => [
+    h('button', { class: 'btn ghost', onclick: close }, 'Cancel'),
+    h('button', { class: 'btn gold', onclick: () => { close(); importCsv(); } }, 'Choose CSV file')
+  ]);
+}
+
+// ---------- Wi‑Fi: a tile in the folder, a card with a join QR code when opened ----------
+function wifiSecurity(it) {
+  const s = String(it.fields.security || '').toLowerCase();
+  if (/none|open|^no$|nopass/.test(s)) return 'nopass';
+  if (/wep/.test(s)) return 'WEP';
+  return it.fields.password ? 'WPA' : 'nopass';
+}
+// The standard Wi‑Fi QR text that iPhone and Android cameras understand
+function wifiQrText(it) {
+  const esc = (v) => String(v || '').replace(/([\;,:"])/g, '\\$1');
+  const t = wifiSecurity(it);
+  return `WIFI:T:${t};S:${esc(it.fields.ssid || it.title)};${t === 'nopass' ? '' : `P:${esc(it.fields.password)};`};`;
+}
+function qrSvg(text) {
+  QR.stringToBytes = QR.stringToBytesFuncs['UTF-8'];
+  const q = QR(0, 'M');
+  q.addData(text, 'Byte'); q.make();
+  const n = q.getModuleCount(), pad = 4, size = n + pad * 2;
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + pad} ${r + pad}h1v1h-1z`;
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', `0 0 ${size} ${size}`); s.setAttribute('class', 'qr-svg'); s.setAttribute('shape-rendering', 'crispEdges');
+  s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'QR code to join this Wi‑Fi');
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bg.setAttribute('width', size); bg.setAttribute('height', size); bg.setAttribute('fill', '#fff');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', d); p.setAttribute('fill', '#0b1220');
+  s.append(bg, p);
+  return s;
+}
+const WIFI_WAVES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9.4a14 14 0 0 1 19 0M5.6 12.7a9.4 9.4 0 0 1 12.8 0M8.7 16a4.8 4.8 0 0 1 6.6 0"/><circle cx="12" cy="19.2" r="1.1" fill="currentColor" stroke="none"/></svg>';
+const SEC_NAME = { WPA: 'WPA/WPA2', WEP: 'WEP', nopass: 'Open network' };
+function wifiTile(it, onclick) {
+  const ssid = it.fields.ssid || it.title;
+  return h('button', { class: 'lic-card wifi-tile', onclick, 'aria-label': `${it.title}, network ${ssid} — open` },
+    h('span', { class: 'lic-card-top' },
+      h('span', { class: 'wifi-id' }, svgEl(WIFI_WAVES, 'wifi-waves'), h('span', { class: 'lic-card-title' }, it.title)),
+      h('span', { class: 'lic-badges' }, h('span', { class: 'lic-state' }, wifiSecurity(it) === 'nopass' ? 'OPEN' : wifiSecurity(it)))),
+    h('span', { class: 'wifi-net' }, h('small', {}, 'NETWORK'), ssid),
+    h('span', { class: 'wifi-hint' }, svgEl('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h7v7H3zM5 5v3h3V5zM14 3h7v7h-7zM16 5v3h3V5zM3 14h7v7H3zM5 16v3h3v-3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2h-3zM14 18h2v3h-2z"/></svg>', 'wifi-qr-ico'), 'Tap for the join QR code'),
+    h('span', { class: 'lic-band', 'aria-hidden': 'true' }));
+}
+function wifiPage(it) {
+  const f = it.fields, ssid = f.ssid || it.title, sec = wifiSecurity(it);
+  const pw = String(f.password || '');
+  const pwEl = h('span', { class: 'wifi-pw' }, pw ? '•'.repeat(Math.min(pw.length, 14)) : 'No password');
+  let shown = false;
+  const showBtn = pw && h('button', { class: 'mini', onclick: () => { shown = !shown; pwEl.replaceChildren(shown ? colourPw(pw) : '•'.repeat(Math.min(pw.length, 14))); showBtn.textContent = shown ? 'Hide' : 'Show'; } }, 'Show');
+  let qrShown = false;
+  const qrBox = h('button', { class: 'wifi-qr hidden-qr', 'aria-label': 'Show the QR code', onclick: () => {
+    if (qrShown) return;
+    qrShown = true; qrBox.classList.remove('hidden-qr'); qrBox.querySelector('.qr-cover')?.remove(); qrBox.removeAttribute('aria-label');
+  } }, qrSvg(wifiQrText(it)), h('span', { class: 'qr-cover' }, h('b', {}, 'Show QR code'), h('span', {}, 'Guests scan it with their camera to join')));
+  return h('div', { class: 'wifi-wrap' },
+    h('div', { class: 'wifi-face' },
+      h('span', { class: 'wifi-face-top' }, svgEl(WIFI_WAVES, 'wifi-waves'), h('span', { class: 'wl-tag' }, 'WI‑FI'), h('span', { class: 'lic-state' }, SEC_NAME[sec])),
+      h('span', { class: 'wifi-net big' }, h('small', {}, 'NETWORK'), ssid),
+      h('span', { class: 'wifi-pw-row' }, h('small', {}, 'PASSWORD'), h('span', { class: 'lic-num' }, pwEl, showBtn))),
+    qrBox,
+    h('div', { class: 'face-btns' },
+      pw && h('button', { class: 'mini', onclick: () => copy(pw, 'Wi‑Fi password copied') }, 'Copy password'),
+      h('button', { class: 'mini', onclick: () => copy(ssid, 'Network name copied') }, 'Copy name')));
+}
+
+// ---------- Logins: a grid of site logos with a health dot on each ----------
+function loginView() { return (state.data && state.data.prefs.loginView) || 'grid'; }
+function loginGrid(rows) {
+  return h('div', { class: 'login-grid' }, rows.map((it) => {
+    const hl = health(it);
+    let timer = null, long = false;
+    const pk = passwordKey(it), pw = pk && it.fields[pk];
+    return h('button', { class: 'login-tile', 'aria-label': `${it.title}${hl ? `, password ${hl.label}` : ''} — open`,
+      onclick: () => { if (long) { long = false; return; } go('item', { itemId: it.id, from: null }); },
+      onpointerdown: () => { long = false; clearTimeout(timer); if (pw) timer = setTimeout(() => { long = true; buzz(10); copy(pw, `${it.title} password copied`); }, 550); },
+      onpointerup: () => clearTimeout(timer), onpointerleave: () => clearTimeout(timer), onpointercancel: () => clearTimeout(timer),
+      oncontextmenu: (e) => e.preventDefault() },
+      h('span', { class: 'login-logo' }, logoEl(it, avatar(it), 'site-logo grid-logo'),
+        hl && h('span', { class: `login-dot dot-${hl.level}`, title: `${hl.label}: ${hl.note}` })),
+      h('span', { class: 'login-name' }, it.title, it.fav ? h('span', { class: 'star' }, ' ★') : null),
+      h('span', { class: 'login-user' }, it.fields.username || ''));
+  }));
+}
 
 // ---------- Letter badges ----------
 const AVATAR_HUES = [12, 32, 48, 140, 168, 190, 205, 222, 262, 292, 330, 350];
@@ -3076,7 +3359,8 @@ function emptyState(k, label, onAdd) {
     h('span', { class: 'empty-orb' }, catIcon(typeIcon(k), 'ico empty-ico'), h('span', { class: 'spark s1' }), h('span', { class: 'spark s2' }), h('span', { class: 'spark s3' })),
     h('p', { class: 'empty-title' }, `No ${label.toLowerCase()} yet`),
     h('p', { class: 'muted empty-tip' }, EMPTY_TIPS[k] || 'Tap the button below to add your first one.'),
-    onAdd && h('button', { class: 'btn gold', onclick: onAdd }, '+ Add your first'));
+    onAdd && h('button', { class: 'btn gold', onclick: onAdd }, '+ Add your first'),
+    k === 'login' && onAdd && h('button', { class: 'btn outline', onclick: importSheet }, 'Import from another app'));
 }
 
 // List rows: tap to open; swipe left for Copy / Favourite / Delete
@@ -3375,7 +3659,8 @@ VIEWS.item = () => {
           it.fav = !it.fav; render(); await save();
         } }, it.fav ? '★' : '☆')),
       it.type === 'card' && cardFace(it),
-      it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : it.type === 'note' ? notePage(it) : isWalletCat(it.type) ? walletBack(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
+      leakBanner(it),
+      it.type === 'wifi' ? wifiPage(it) : it.type === 'passport' ? passportBook(it) : it.type === 'licence' ? licencePage(it) : it.type === 'medicare' ? medicarePage(it) : it.type === 'bank' ? bankPage(it) : it.type === 'note' ? notePage(it) : isWalletCat(it.type) ? walletBack(it) : (ID_TITLES[it.type] || typeDef(it.type).files) && docFront(it),
       def.files && modeToggle(it.mode || 'details', async (m) => { it.mode = m; render(); await save(); }),
       def.files && attachmentsBlock(it),
       !(def.files && it.mode === 'files') && !(it.type === 'note' && !fieldRows.filter(Boolean).length) &&
@@ -3443,7 +3728,8 @@ VIEWS.edit = () => {
     readSub(item);
     if (before) item.history = recordHistory(before, fields, itemFields(before));
     const pk = passwordKey(item);
-    if (pk && fields[pk] && (!before || before.fields[pk] !== fields[pk])) { item.pwAt = Date.now(); delete item.pwGuess; }
+    const pwChanged = !!(pk && fields[pk] && (!before || before.fields[pk] !== fields[pk]));
+    if (pwChanged) { item.pwAt = Date.now(); delete item.pwGuess; delete item.pwned; }
     if (before && (item.history || []).some((x) => x.at > Date.now() - 2000 && x.k === passwordKey(before))) delete item.pwned;
     delete item._added; delete item._removed;
     const idx = state.data.items.findIndex((x) => x.id === item.id);
@@ -3451,6 +3737,7 @@ VIEWS.edit = () => {
     go('item', { itemId: item.id, draft: null });
     await save();
     toast('Saved');
+    if (pwChanged) checkOneLeak(item);
   };
   return h('div', { class: 'screen' },
     topBar(isNew ? `New ${def.one}` : 'Edit',
@@ -3658,13 +3945,23 @@ VIEWS.settings = () => {
         rowBtn('New recovery key', 'Use if you lost the old one', newRecovery),
         rowBtn('Emergency kit', 'A printable sheet so family can get in if they ever need to', () => go('kit')),
         switchRow('Lock when I leave the app', 'Locks as soon as you switch apps or lock your phone', leaveOn, async () => { prefs.lockOnLeave = !leaveOn; render(); await save(); }),
-        h('label', { class: 'setting-row static' }, h('span', { class: 'setting-label' }, leaveOn ? 'While open, lock after' : 'Auto-lock after'), lockSel)),
+        h('label', { class: 'setting-row static' }, h('span', { class: 'setting-label' }, leaveOn ? 'While open, lock after' : 'Auto-lock after'), lockSel),
+        switchRow('Check for leaked passwords', 'Weekly, and whenever you save a password', prefs.autoBreach !== false, async () => { prefs.autoBreach = prefs.autoBreach === false; render(); await save(); }),
+        switchRow('Renewal alerts', 'When a passport, licence or Medicare card is close to expiring', prefs.expiryAlerts !== false, async () => { prefs.expiryAlerts = prefs.expiryAlerts === false; render(); await save(); })),
+      section('Travel mode',
+        switchRow('Travel mode', travelOn() ? 'On — hidden folders need your master password to come back' : 'Hide chosen folders before a trip',
+          travelOn(), () => (travelOn() ? travelTurnOff() : travelTurnOn())),
+        rowBtn('Folders to hide', (() => {
+          const t = prefs.travel && prefs.travel.hide;
+          if (!t) return 'Bank accounts, cards and more';
+          return t.length ? t.map((k) => typeDef(k).label).join(', ') : 'None chosen';
+        })(), () => (travelOn() ? toast('Turn travel mode off to change this') : travelPicker()))),
       section('Tidy up',
         rowBtn('Find duplicates', (() => { const n = findDuplicates().length; return n ? `${n} possible duplicate${n > 1 ? 's' : ''}` : 'None right now'; })(), () => go('dupes', { dupesBack: { screen: 'settings' } })),
         rowBtn('Subscriptions', subsTotal() ? `${money(subsTotal())} a month` : 'Track what you pay for each month', () => go('category', { category: 'subs', from: null }))),
       section('Backup',
         rowBtn('Recently deleted', `${(state.data.bin || []).length} item${(state.data.bin || []).length === 1 ? '' : 's'} · kept for ${BIN_DAYS} days`, () => go('bin')),
-        rowBtn('Import passwords', 'From iPhone Passwords, Chrome, Bitwarden, 1Password or LastPass (CSV file)', importCsv),
+        rowBtn('Import passwords', 'From Apple Passwords, Chrome or Bitwarden', importSheet),
         rowBtn('Export encrypted backup', state.data.prefs.lastBackup ? `Last backup ${agoText(state.data.prefs.lastBackup)} · opens only with your master password` : 'Opens only with your master password', exportBackup),
         rowBtn('Restore from backup', 'Replaces what is in your vault now', () => restoreBackup({ replacingCurrent: true }))),
       section('Help', rowBtn('Quick tour', 'Three tips for getting around', showTour)),

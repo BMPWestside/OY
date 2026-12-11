@@ -1459,3 +1459,76 @@ html[data-text="larger"] { font-size: 125%; }
 .bank-stack .bank-tile .bank-nums { margin-top: auto; }
 .bank-stack .bank-tile + .bank-tile { margin-top: -122px; }
 .bank-stack .bank-tile:active { transform: translateY(-4px); }
+
+/* ---------- Wi‑Fi tiles and join card ---------- */
+.wifi-tile { --lic: #22b8d6; background: linear-gradient(160deg, #0f3a4a, #0b2633); border-color: rgba(120, 220, 245, .28); }
+.wifi-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wifi-waves { display: inline-grid; width: 26px; height: 26px; flex: none; color: #7fe0f4; }
+.wifi-waves svg { width: 100%; height: 100%; }
+.wifi-net { display: grid; gap: 2px; font: 700 1.15rem/1.2 var(--font-mono); overflow-wrap: anywhere; }
+.wifi-net small, .wifi-pw-row small { font: 700 .68rem/1 var(--font-body); letter-spacing: .2em; opacity: .65; }
+.wifi-net.big { font-size: 1.45rem; }
+.wifi-hint { display: flex; align-items: center; gap: 6px; font-size: .8rem; opacity: .75; }
+.wifi-qr-ico { display: inline-grid; width: 15px; height: 15px; }
+.wifi-qr-ico svg { width: 100%; height: 100%; }
+.wifi-wrap { display: grid; gap: 14px; }
+.wifi-face { position: relative; display: grid; gap: 14px; padding: 18px; border-radius: 18px; color: #eefbff;
+  background: radial-gradient(120% 80% at 100% 0%, rgba(34, 184, 214, .28), transparent 60%), linear-gradient(160deg, #0f3a4a, #0a1f2a);
+  border: 1px solid rgba(120, 220, 245, .28); box-shadow: 0 14px 30px -18px rgba(0,0,0,.7); }
+.wifi-face-top { display: flex; align-items: center; gap: 10px; }
+.wifi-face-top .wl-tag { flex: 1; }
+.wifi-face .lic-state { color: #dff7fd; border-color: rgba(127, 224, 244, .55); }
+.wifi-pw-row { display: grid; gap: 4px; }
+.wifi-pw { font: 700 1.15rem/1.3 var(--font-mono); overflow-wrap: anywhere; flex: 1; min-width: 0; }
+.wifi-face .mini { color: #bff0fb; background: rgba(255,255,255,.08); border-color: rgba(127, 224, 244, .45); }
+.wifi-qr { position: relative; justify-self: center; width: min(100%, 248px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 18px; overflow: hidden;
+  background: #fff; cursor: pointer; box-shadow: 0 10px 26px -16px rgba(0,0,0,.6); }
+.qr-svg { display: block; width: 100%; height: 100%; }
+.wifi-qr.hidden-qr .qr-svg { filter: blur(9px); opacity: .5; }
+.qr-cover { position: absolute; inset: 0; display: grid; place-content: center; gap: 4px; padding: 16px; text-align: center; color: #0b1220; }
+.qr-cover b { font-size: 1.05rem; }
+.qr-cover span { font-size: .8rem; color: #3b4658; }
+
+/* ---------- Logins grid ---------- */
+.login-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.login-tile { display: grid; justify-items: center; align-content: start; gap: 6px; min-width: 0; padding: 14px 6px 12px; border-radius: 16px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--line); color: var(--fg); text-align: center; -webkit-touch-callout: none; user-select: none;
+  transition: transform .12s ease; }
+.login-tile:active { transform: scale(.96); }
+.login-logo { position: relative; display: grid; }
+.login-logo .avatar, .login-logo .grid-logo { width: 52px; height: 52px; border-radius: 15px; }
+.login-dot { position: absolute; right: -3px; top: -3px; width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid var(--surface); background: var(--hc); }
+.dot-good { --hc: #2fb872; } .dot-mid { --hc: #f0b429; } .dot-bad { --hc: #e5484d; }
+.login-name { max-width: 100%; font-weight: 700; font-size: .85rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login-name .star { color: var(--gold); }
+.login-user { max-width: 100%; font-size: .72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1em; }
+
+/* ---------- Leaked password banner on a login ---------- */
+.leak-banner { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid rgba(229, 72, 77, .5); background: rgba(229, 72, 77, .12); color: var(--fg); }
+.leak-banner > .ico { width: 22px; height: 22px; flex: none; color: #e5484d; }
+.leak-banner > span { display: grid; gap: 2px; flex: 1; min-width: 0; font-size: .82rem; }
+.leak-banner b { font-size: .95rem; color: var(--danger); }
+.leak-banner .mini { flex: none; text-decoration: none; }
+
+/* ---------- Renewal alerts ---------- */
+.alert-list { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.alert-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--fg); cursor: pointer; text-align: left; }
+.alert-text { display: grid; flex: 1; min-width: 0; }
+.alert-text span { font-size: .8rem; color: var(--muted); }
+
+/* ---------- Travel mode ---------- */
+.travel-bar { display: flex; align-items: center; gap: 8px; margin: 8px max(20px, env(safe-area-inset-right, 0px)) 0 max(20px, env(safe-area-inset-left, 0px));
+  padding: 8px 12px; border-radius: 12px; border: 1px solid rgba(34, 184, 214, .45); background: rgba(34, 184, 214, .12);
+  color: var(--fg); font-size: .82rem; font-weight: 600; cursor: pointer; text-align: left; flex: none; }
+.travel-ico { display: inline-grid; width: 16px; height: 16px; color: #22b8d6; }
+.travel-ico svg { width: 100%; height: 100%; }
+.pick-list { display: grid; max-height: 52vh; overflow-y: auto; margin: 0 -4px; }
+.pick-row { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.pick-row:last-child { border-bottom: 0; }
+.pick-row input { width: 22px; height: 22px; accent-color: var(--gold); flex: none; }
+
+/* ---------- Import sheet ---------- */
+.import-tabs { display: grid; grid-template-columns: repeat(4, 1fr); }
+.import-steps { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: .92rem; }
