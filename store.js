@@ -108,7 +108,7 @@ function ensureToken() {
 async function api(path, opts = {}, retry = true) {
   const res = await fetch(API + path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + token } });
   if (res.status === 401) { token = null; saveTok(); ensureToken(); }
-  if (!res.ok) throw new Error('Google Drive error ' + res.status);
+  if (!res.ok) { const e = new Error('Google Drive error ' + res.status); e.status = res.status; throw e; }
   const type = res.headers.get('content-type') || '';
   return type.includes('json') ? res.json() : res.text();
 }
@@ -192,6 +192,19 @@ export async function attDel(accountId, id, hint) {
   } catch (e) { console.warn('Could not delete attachment from Drive', e); }
 }
 
+/** The vault file's id and version number in Drive, or null if there is none yet.
+ *  The version goes up every time any device saves, so a change means another device saved. */
+export async function driveMeta(hint) {
+  await ensureToken(hint);
+  for (let tries = 0; tries < 2; tries++) {
+    const id = await findFile();
+    if (!id) return null;
+    try { return await api(`/drive/v3/files/${id}?fields=id,version`); }
+    catch (e) { if (e.status === 404) { fileId = null; continue; } throw e; } // file was removed: look again
+  }
+  return null;
+}
+
 /** Download the encrypted vault from Drive, or null if none yet. */
 export async function driveLoad(hint) {
   await ensureToken(hint);
@@ -201,24 +214,73 @@ export async function driveLoad(hint) {
   return typeof txt === 'string' ? JSON.parse(txt) : txt;
 }
 
-/** Upload the encrypted vault to Drive (create or update). */
+/** Upload the encrypted vault to Drive (create or update). Returns the new version number. */
 export async function driveSave(file, hint) {
   await ensureToken(hint);
   const body = JSON.stringify(file);
   const id = await findFile();
   if (id) {
-    await api(`/upload/drive/v3/files/${id}?uploadType=media`, {
+    const r = await api(`/upload/drive/v3/files/${id}?uploadType=media&fields=id,version`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body
     });
-    return;
+    return r && r.version;
   }
-  const boundary = 'oy' + Math.random().toString(36).slice(2);
-  const meta = JSON.stringify({ name: VAULT_FILE_NAME, parents: ['appDataFolder'], mimeType: 'application/json' });
-  const multipart =
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
-    `--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
-  const r = await api('/upload/drive/v3/files?uploadType=multipart&fields=id', {
-    method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart
-  });
+  const r = await api('/upload/drive/v3/files?uploadType=multipart&fields=id,version', multipartBody(VAULT_FILE_NAME, body));
   fileId = r.id;
+  return r.version;
+}
+function multipartBody(name, body) {
+  const boundary = 'oy' + Math.random().toString(36).slice(2);
+  const meta = JSON.stringify({ name, parents: ['appDataFolder'], mimeType: 'application/json' });
+  return {
+    method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body: `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
+      `--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`
+  };
+}
+
+// ---------- Daily safety copies ----------
+// Before the first save of each day, the vault as it is in Drive is copied to
+// oy-vault-copy-YYYY-MM-DD.json in the same hidden folder. The last KEEP_COPIES days are kept,
+// so a bad save or a mistake can be undone from Settings. Copies are encrypted like the vault.
+const COPY_PREFIX = 'oy-vault-copy-';
+const KEEP_COPIES = 14;
+const copyDay = (name) => name.slice(COPY_PREFIX.length, COPY_PREFIX.length + 10);
+
+/** List safety copies, newest first: [{ id, day }]. */
+export async function listCopies(hint) {
+  await ensureToken(hint);
+  const q = encodeURIComponent(`name contains '${COPY_PREFIX}' and trashed=false`);
+  const r = await api(`/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,name)&pageSize=100`);
+  return (r.files || []).filter((f) => f.name.startsWith(COPY_PREFIX))
+    .map((f) => ({ id: f.id, day: copyDay(f.name) })).sort((a, b) => (a.day < b.day ? 1 : -1));
+}
+
+/** Make today's safety copy if there isn't one yet, then remove copies beyond the newest KEEP_COPIES. */
+export async function dailyCopy(day, hint) {
+  const id = await findFile();
+  if (!id) return false;
+  const copies = await listCopies(hint);
+  if (copies.some((c) => c.day === day)) return false;
+  const name = `${COPY_PREFIX}${day}.json`;
+  try {
+    await api(`/drive/v3/files/${id}/copy?fields=id`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
+    });
+  } catch (e) {
+    // Fallback: download the vault and upload it under the copy's name
+    const txt = await api(`/drive/v3/files/${id}?alt=media`);
+    await api('/upload/drive/v3/files?uploadType=multipart&fields=id', multipartBody(name, typeof txt === 'string' ? txt : JSON.stringify(txt)));
+  }
+  for (const old of copies.slice(KEEP_COPIES - 1)) {
+    await api(`/drive/v3/files/${old.id}`, { method: 'DELETE' }).catch((e) => console.warn(e));
+  }
+  return true;
+}
+
+/** Download one safety copy. */
+export async function loadCopy(id, hint) {
+  await ensureToken(hint);
+  const txt = await api(`/drive/v3/files/${id}?alt=media`);
+  return typeof txt === 'string' ? JSON.parse(txt) : txt;
 }

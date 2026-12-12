@@ -160,6 +160,7 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.45; }
 .sync-saved::before { background: var(--ok); }
 .sync-saving::before { background: var(--gold); animation: pulse 1s infinite; }
 .sync-pending::before, .sync-sample::before { background: var(--warn); }
+.sync-conflict::before { background: var(--warn); }
 .sync-local::before { background: var(--gold); }
 .sync-idle { visibility: hidden; }
 @keyframes pulse { 50% { opacity: .3; } }

@@ -1,6 +1,7 @@
 // OY! (Only You) — app screens
 import * as C from './crypto.js';
 import * as S from './store.js';
+import { mergeData, newerKeys, canon } from './sync.js';
 import * as SC from './scan.js';
 import QR from './vendor/qrcode/qrcode.mjs';
 
@@ -445,32 +446,113 @@ async function withBusy(msg, fn) {
 }
 
 // ---------------- Saving & syncing ----------------
+// Every save writes this device's copy first, then syncs with Google Drive. A sync never just
+// overwrites Drive: if another device saved since we last synced, its copy is downloaded and
+// merged in item by item (sync.js) before uploading, so edits from both devices are kept.
 async function save() {
   if (state.account && state.account.id === 'sample') { await C.sealData(state.file, state.session, fullData()); return; }
   await C.sealData(state.file, state.session, fullData());
   await S.local.put(state.account.id, state.file);
   if (!isDrive()) { state.sync = 'local'; return; }
-  state.sync = 'saving'; updateSyncBadge();
-  try {
-    await S.driveSave(state.file, state.account.email);
-    state.sync = 'saved';
-    S.flushPendingAtts(state.account.id).catch((e) => console.warn(e));
-  } catch (e) {
-    console.warn(e);
-    state.sync = e && e.code === 'reconnect' ? 'reconnect' : 'pending';
-  }
-  updateSyncBadge();
-  const bar = document.querySelector('.sync-bar'); if (bar) bar.hidden = !(isDrive() && !S.hasToken());
+  return syncDrive();
 }
 async function persistKeysOnly() {
   if (state.account && state.account.id === 'sample') return;
   // after password / recovery changes (data unchanged)
   await S.local.put(state.account.id, state.file);
-  if (isDrive()) { try { await S.driveSave(state.file, state.account.email); state.sync = 'saved'; } catch { state.sync = 'pending'; } }
+  if (isDrive()) await syncDrive();
 }
-window.addEventListener('online', () => { if (state.sync === 'pending' && state.session) save(); });
 
-const SYNC_TEXT = { idle: '', saving: 'Saving…', saved: 'Synced to your Drive', pending: 'Saved on device · will sync', reconnect: 'Not synced · sign in again', local: 'This device only', sample: 'Sample data · not saved', error: 'Sync error' };
+// One sync at a time; calls made while one is running share a single follow-up run.
+let syncChain = Promise.resolve(), syncWaiting = null;
+function syncDrive({ replace = false } = {}) {
+  if (replace) state.replaceDrive = true;
+  if (syncWaiting) return syncWaiting;
+  syncWaiting = syncChain = syncChain.then(() => { syncWaiting = null; return syncOnce(); }).catch((e) => console.warn(e));
+  return syncWaiting;
+}
+const baseKey = (acc) => `${acc}:base`;      // the copy this device and Drive last agreed on
+const sameFile = (a, b) => !!(a && b && a.data && b.data && a.data.ct === b.data.ct && JSON.stringify(a.keys) === JSON.stringify(b.keys));
+
+async function syncOnce() {
+  if (!state.session || !isDrive() || !S.driveConfigured) return;
+  const acc = state.account.id, hintEmail = state.account.email;
+  const replace = state.replaceDrive; state.replaceDrive = false;
+  state.sync = 'saving'; updateSyncBadge();
+  try {
+    const meta = await S.driveMeta(hintEmail);
+    const base = await S.local.get(baseKey(acc));
+    const driveChanged = meta && (!base || base.version !== meta.version);
+    if (driveChanged && !replace) {
+      const remote = await S.driveLoad(hintEmail);
+      if (C.isVaultFile(remote) && sameFile(remote, state.file)) {   // already the same as here
+        await S.local.put(baseKey(acc), { version: meta.version, file: remote });
+        state.sync = 'saved'; return;
+      }
+      if (C.isVaultFile(remote)) {
+        const r = await mergeIn(remote, base && base.file);
+        if (r === 'other-vault') { state.sync = 'conflict'; return; }
+        if (r === 'same-as-drive') {          // nothing new here: just take Drive's copy
+          await S.local.put(acc, state.file);
+          await S.local.put(baseKey(acc), { version: meta.version, file: state.file });
+          state.sync = 'saved'; return;
+        }
+      }
+    } else if (meta && base && sameFile(base.file, state.file)) {
+      state.sync = 'saved'; return;            // Drive and this device already agree
+    }
+    if (meta) await dailySafetyCopy(acc, hintEmail);
+    const version = await S.driveSave(state.file, hintEmail);
+    await S.local.put(baseKey(acc), { version, file: JSON.parse(JSON.stringify(state.file)) });
+    state.sync = 'saved';
+    S.flushPendingAtts(acc).catch((e) => console.warn(e));
+  } catch (e) {
+    console.warn(e);
+    if (replace) state.replaceDrive = true;   // still to do on the next try
+    state.sync = e && e.code === 'reconnect' ? 'reconnect' : 'pending';
+  } finally {
+    updateSyncBadge();
+    const bar = document.querySelector('.sync-bar'); if (bar) bar.hidden = !(isDrive() && !S.hasToken());
+  }
+}
+/** Merge another copy of this vault into what is open now. Returns 'merged', 'same-as-drive' or 'other-vault'. */
+async function mergeIn(other, baseFile) {
+  let oData;
+  try { oData = normaliseData(await C.readData(other, state.session)); } catch { return 'other-vault'; }
+  let bData = null;
+  if (baseFile && C.isVaultFile(baseFile)) { try { bData = normaliseData(await C.readData(baseFile, state.session)); } catch {} }
+  const merged = mergeData(bData, fullData(), oData, { remoteNewer: (other.updatedAt || 0) > (state.file.updatedAt || 0) });
+  const sameKeys = canon(state.file.keys) === canon(other.keys);
+  const keysFrom = sameKeys ? other : newerKeys(state.file, other);
+  if (canon(merged) === canon(oData) && keysFrom === other) {
+    state.file = JSON.parse(JSON.stringify(other));
+    applyMerged(oData);
+    return 'same-as-drive';
+  }
+  if (keysFrom === other && !sameKeys) { state.file.keys = other.keys; state.file.keysAt = other.keysAt; }
+  applyMerged(merged);
+  await C.sealData(state.file, state.session, fullData());
+  await S.local.put(state.account.id, state.file);
+  return 'merged';
+}
+function applyMerged(d) {
+  if (canon(d) === canon(fullData())) return;
+  state.data = normaliseData(d); state.hidden = null;
+  travelSplit();
+  if (state.screen === 'edit' || document.querySelector('.overlay')) return;   // don't disturb typing
+  if (state.itemId && !findItem(state.itemId) && state.screen === 'item') return go('vault');
+  render();
+}
+/** Before the first save of the day, keep a copy of the vault as it is in Drive (last 14 days). */
+async function dailySafetyCopy(acc, hintEmail) {
+  const key = `oy.copyDay.${acc}`, day = today();
+  try { if (localStorage.getItem(key) === day) return; } catch {}
+  try { await S.dailyCopy(day, hintEmail); try { localStorage.setItem(key, day); } catch {} }
+  catch (e) { console.warn('Safety copy not made', e); }
+}
+window.addEventListener('online', () => { if (state.session && isDrive() && state.sync !== 'saved') syncDrive(); });
+
+const SYNC_TEXT = { idle: '', saving: 'Saving…', saved: 'Synced to your Drive', pending: 'Saved on device · will sync', reconnect: 'Not synced · sign in again', conflict: 'Not synced · reopen OY!', local: 'This device only', sample: 'Sample data · not saved', error: 'Sync error' };
 function syncBadge() {
   return h('span', { class: `sync sync-${state.sync}`, id: 'sync' }, SYNC_TEXT[state.sync] || '');
 }
@@ -508,6 +590,7 @@ document.addEventListener('visibilitychange', () => {
   } else if (state.session && hiddenAt) {
     const mins = (state.data.prefs && state.data.prefs.lockMinutes) || 5;
     if (Date.now() - hiddenAt > mins * 60000) lock('Locked while you were away');
+    else if (isDrive() && S.hasToken()) syncDrive();   // pick up changes made on another device meanwhile
   }
 });
 
@@ -522,12 +605,23 @@ async function openDrive(acc) {
   S.rememberAccount(acc);
   let remote = null, reachable = false;
   await withBusy('Looking for your vault…', async () => {
+    let meta = null;
     if (S.hasToken()) {
-      try { remote = await S.driveLoad(acc.email); reachable = true; } catch (e) { console.warn(e); }
+      try { meta = await S.driveMeta(acc.email); remote = meta ? await S.driveLoad(acc.email) : null; reachable = true; } catch (e) { console.warn(e); }
     }
     const cached = await S.local.get(acc.id);
-    state.file = pickNewest(remote, cached);
-    state.sync = !reachable ? 'pending' : (cached && (!remote || cached.updatedAt > remote.updatedAt)) ? 'pending' : 'saved';
+    const base = await S.local.get(baseKey(acc.id));
+    const r = C.isVaultFile(remote) ? remote : null, c = C.isVaultFile(cached) ? cached : null;
+    // Open Drive's copy. If this device has changes Drive doesn't (made offline, or a save that
+    // never reached Drive), they are merged in right after unlocking instead of replacing Drive.
+    const localChanges = !!c && (!r || !sameFile(r, c)) && !(base && sameFile(base.file, c));
+    state.file = r || c;
+    state.localCopy = r && localChanges ? c : null;
+    if (r && meta && !localChanges) {
+      await S.local.put(acc.id, r);
+      await S.local.put(baseKey(acc.id), { version: meta.version, file: r });
+    }
+    state.sync = !reachable || localChanges ? 'pending' : 'saved';
   });
   if (state.file) return go('unlock');
   // Nothing in Drive yet: offer to move a vault that already lives on this device
@@ -563,6 +657,7 @@ async function linkToDrive(acc) {
     }
     state.account = acc;
     S.rememberAccount(acc);
+    state.replaceDrive = true;               // you chose this vault for Drive: upload it as it is
     await save();
     ok = state.sync === 'saved';
   });
@@ -577,12 +672,6 @@ async function linkToDrive(acc) {
 function reconnectDrive() {
   return confirmBox('Reconnect Google Drive?', 'You’ll sign in with Google again, then unlock OY! to carry on. Nothing is lost.', 'Continue')
     .then((yes) => { if (yes) S.signIn(state.account.email, 'reconnect'); });
-}
-function pickNewest(a, b) {
-  const ok = (x) => C.isVaultFile(x) ? x : null;
-  a = ok(a); b = ok(b);
-  if (a && b) return a.updatedAt >= b.updatedAt ? a : b;
-  return a || b;
 }
 async function startLocal() {
   state.account = { id: 'local', name: 'This device' };
@@ -628,6 +717,7 @@ async function restoreBackup({ replacingCurrent = false } = {}) {
             if (!box) continue;
             if (state.account.id === 'sample') memAtt.set(id, box); else await S.attPut(state.account.id, id, box, hint());
           }
+          state.replaceDrive = true;           // a restore replaces Drive's copy instead of merging with it
           await save();
         });
         go('vault'); resetIdle(); toast('Backup restored');
@@ -877,7 +967,28 @@ async function unlockSuccess(res) {
   setTimeout(() => { if (state.session && state.screen === 'vault' && !document.querySelector('.overlay')) showExpiryAlerts(); }, 1400);
   setTimeout(() => autoBreachCheck(), 2500);
   if (state.pendingLink) return linkToDrive(state.pendingLink);
-  if (isDrive() && S.hasToken() && state.sync !== 'saved') save();
+  if (state.localCopy) await mergeLocalCopy();
+  else if (isDrive() && S.hasToken() && state.sync !== 'saved') syncDrive();
+}
+/** This device had changes that never reached Drive: merge them into Drive's copy, then sync. */
+async function mergeLocalCopy() {
+  const c = state.localCopy; state.localCopy = null;
+  if (!c || !isDrive()) return;
+  const base = await S.local.get(baseKey(state.account.id));
+  await mergeIn(c, base && base.file).catch((e) => console.warn(e)); // a copy from another vault is skipped
+  await save();
+}
+/** Unlock with the master password. If only this device's copy accepts it (the password was
+ *  changed here while offline), open Drive's copy with the same vault key. */
+async function unlockByPassword(pw) {
+  try { return await C.unlockWithPassword(state.file, pw); }
+  catch (e) {
+    if (!state.localCopy) throw e;
+    const res = await C.unlockWithPassword(state.localCopy, pw);
+    try { res.data = await C.readData(state.file, res.session); }
+    catch { state.file = state.localCopy; state.localCopy = null; }
+    return res;
+  }
 }
 
 // The lock screen as a single panel that lifts away, revealing the vault built behind it
@@ -943,7 +1054,7 @@ VIEWS.unlock = () => {
   const panel = h('form', { class: 'unlock-panel', hidden: true, onsubmit: async (e) => {
     e.preventDefault();
     let res;
-    try { res = await withBusyKeep('Unlocking…', () => C.unlockWithPassword(state.file, pw.input.value)); }
+    try { res = await withBusyKeep('Unlocking…', () => unlockByPassword(pw.input.value)); }
     catch { toast('Wrong master password', 'err'); pw.input.select(); lockBtn.classList.add('shake'); setTimeout(() => lockBtn.classList.remove('shake'), 500); return; }
     panel.hidden = true; await unlockSuccess(res);
   } }, pw.el, h('button', { class: 'btn gold big', type: 'submit' }, 'Unlock'));
@@ -987,6 +1098,7 @@ VIEWS.recover = () => {
       Object.assign(state, { session: res.session, data: normaliseData(res.data), hidden: null });
       travelSplit();
       await withBusy('Saving…', persistKeysOnly);
+      if (state.localCopy) await mergeLocalCopy();
       go('vault'); resetIdle(); toast('New master password set');
     } catch { toast('That recovery key is not right', 'err'); }
   };
@@ -2324,6 +2436,35 @@ function subsView() {
             h('span', { class: 'empty-orb' }, catIcon('tag', 'ico empty-ico')),
             h('p', { class: 'empty-title' }, 'Nothing tracked yet'),
             h('p', { class: 'muted empty-tip' }, 'Open a login such as Netflix or your insurance, tap Edit, then “Track cost and renewal date”. Your monthly total shows here.'))));
+}
+
+// ---------- Earlier versions (daily safety copies in Drive) ----------
+async function earlierVersions() {
+  let copies;
+  try { copies = await withBusy('Looking for earlier versions…', () => S.listCopies(state.account.email)); }
+  catch (e) { return toast(e && e.code === 'reconnect' ? 'Sign in to Google again first' : 'Could not reach Google Drive', 'err'); }
+  if (!copies.length) return toast('No earlier versions yet. OY! keeps one for each day you make changes.');
+  const label = (day) => new Date(day + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+  const close = modal('Earlier versions', h('div', {},
+    h('p', { class: 'muted' }, 'OY! keeps a copy of your vault from each of the last 14 days you made changes. Pick a day to go back to.'),
+    h('div', { class: 'pick-list' }, copies.map((c) => h('button', { type: 'button', class: 'pick-row', onclick: () => useCopy(c, label(c.day), close) },
+      h('span', { class: 'more-label' }, label(c.day)), h('span', { class: 'setting-sub' }, agoText(new Date(c.day + 'T12:00:00').getTime())))))),
+    (cl) => [h('button', { class: 'btn ghost', onclick: cl }, 'Close')]);
+}
+async function useCopy(c, label, close) {
+  let file, data;
+  try { file = await withBusy('Opening that copy…', () => S.loadCopy(c.id, state.account.email)); }
+  catch { return toast('Could not download that copy', 'err'); }
+  try { data = normaliseData(await C.readData(file, state.session)); }
+  catch { return toast('That copy belongs to a different vault', 'err'); }
+  close();
+  const n = data.items.length;
+  if (!(await confirmBox(`Go back to ${label}?`, `Your vault will be replaced by the copy from ${label} (${n} item${n === 1 ? '' : 's'}). Your master password stays the same. Anything added or changed since then will be gone.`, 'Go back', true))) return;
+  state.data = data; state.hidden = null;
+  travelSplit();
+  state.replaceDrive = true;
+  await withBusy('Going back…', save);
+  go('vault'); toast(`Your vault is back to ${label}`);
 }
 
 // ---------- Backup reminder (for vaults kept only on this device) ----------
@@ -3928,6 +4069,7 @@ VIEWS.settings = () => {
       ? 'The copy on this phone or computer will be removed. Your vault stays safe in your Google Drive.'
       : 'This deletes your vault from this device. Without a backup file it cannot be recovered.', 'Remove', true))) return;
     await S.local.del(state.account.id);
+    await S.local.del(baseKey(state.account.id)).catch(() => {});
     bioDisable();
     S.signOut(); S.rememberAccount(null);
     C.lockSession(state.session);
@@ -4010,7 +4152,8 @@ VIEWS.settings = () => {
         rowBtn('Recently deleted', `${(state.data.bin || []).length} item${(state.data.bin || []).length === 1 ? '' : 's'} · kept for ${BIN_DAYS} days`, () => go('bin')),
         rowBtn('Import passwords', 'From Apple Passwords, Chrome or Bitwarden', importSheet),
         rowBtn('Export encrypted backup', state.data.prefs.lastBackup ? `Last backup ${agoText(state.data.prefs.lastBackup)} · opens only with your master password` : 'Opens only with your master password', exportBackup),
-        rowBtn('Restore from backup', 'Replaces what is in your vault now', () => restoreBackup({ replacingCurrent: true }))),
+        rowBtn('Restore from backup', 'Replaces what is in your vault now', () => restoreBackup({ replacingCurrent: true })),
+        isDrive() && rowBtn('Earlier versions', 'Go back to a daily copy from the last 14 days', earlierVersions)),
       section('Help', rowBtn('Quick tour', 'Three tips for getting around', showTour)),
       section('This device',
         rowBtn('Lock now', null, () => { clearClipboard(true); lock('Locked'); }),

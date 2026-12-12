@@ -124,6 +124,12 @@ async function openWith(file, vkRaw) {
   return { session, data };
 }
 
+/** Read another copy of the same vault (Drive, this device, a safety copy) with the open session's key.
+ *  Throws if that copy belongs to a different vault. */
+export async function readData(file, session) {
+  return JSON.parse(dec.decode(await aesDecrypt(session.vk, file.data)));
+}
+
 /** Encrypt data into the file (fresh IV every time). Mutates and returns file. */
 export async function sealData(file, session, data) {
   file.data = await aesEncrypt(session.vk, enc.encode(JSON.stringify(data)));
@@ -159,7 +165,7 @@ export async function unlockWithDeviceSecret(file, secretBytes, box) {
 /** Set a new master password (after unlocking by password or recovery key). */
 export async function changePassword(file, session, newPassword) {
   file.keys.password = await wrap(newPassword, KDF_ITERATIONS, session.vkRaw);
-  file.updatedAt = Date.now();
+  file.updatedAt = file.keysAt = Date.now();
   return file;
 }
 
@@ -167,7 +173,7 @@ export async function changePassword(file, session, newPassword) {
 export async function rotateRecoveryKey(file, session) {
   const recoveryKey = makeRecoveryKey();
   file.keys.recovery = await wrap(normaliseRecoveryKey(recoveryKey), RECOVERY_ITERATIONS, session.vkRaw);
-  file.updatedAt = Date.now();
+  file.updatedAt = file.keysAt = Date.now();
   return recoveryKey;
 }
 
