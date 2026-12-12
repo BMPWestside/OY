@@ -1554,6 +1554,30 @@ function homeOrder() {
   return [...missing.filter((k) => SPECIAL[k] && k !== 'expiring'), ...saved, ...missing.filter((k) => !SPECIAL[k])];
 }
 
+// ---------- Document expiry on home: passports, licences, Medicare and other documents, shown whether Home shortcuts is on or off ----------
+function docStripOn() { return !(state.data && state.data.prefs.expiryAlerts === false); }
+function expiringDocs() {
+  return state.data.items.filter((it) => ALERT_TYPES.includes(it.type)).map((it) => ({ it, e: expiryOf(it) }))
+    .filter((x) => x.e && x.e.status !== 'ok' && x.e.days >= -60)          // within 3 months, or expired in the last 2 months
+    .sort((a, b) => a.e.days - b.e.days);
+}
+function docAlerts() {
+  try {
+    if (!docStripOn()) return null;
+    const docs = expiringDocs();
+    if (!docs.length) return null;
+    const fmt = (d) => d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+    const when = (e) => e.days < 0 ? `Expired ${Math.abs(e.days)} day${Math.abs(e.days) === 1 ? '' : 's'} ago`
+      : e.days === 0 ? 'Expires today' : `Expires in ${e.days} day${e.days === 1 ? '' : 's'}`;
+    return h('section', { class: 'doc-alerts', 'aria-label': 'Documents expiring' },
+      h('p', { class: 'home-cap' }, `Documents expiring · ${docs.length}`),
+      h('div', { class: 'doc-row' }, docs.map(({ it, e }) => h('button', { class: `doc-chip ${e.days <= 30 ? 'doc-bad' : 'doc-mid'}`,
+        onclick: () => go('item', { itemId: it.id, from: null }) },
+        catIcon(typeIcon(it.type), 'ico doc-ico'),
+        h('span', { class: 'doc-text' }, h('b', {}, it.title), h('span', {}, `${when(e)} · ${fmt(e.date)}`))))));
+  } catch (err) { console.warn('Document expiry skipped', err); return null; }
+}
+
 // ---------- Compact home: search bar, "Needs you" and quick copy above the folders ----------
 function homeShortcuts() { return !(state.data && state.data.prefs.homeShortcuts === false); }
 function needsYou() {
@@ -1561,10 +1585,12 @@ function needsYou() {
   const chips = [];
   if (vh.leaked.length) chips.push({ tone: 'bad', head: `${vh.leaked.length} leaked`, sub: 'Change today', go: () => { state.healthTab = 'leaked'; go('category', { category: 'health', healthCat: null, from: null }); } });
   else if (vh.weak.length + vh.reused.length) chips.push({ tone: 'mid', head: `${vh.weak.length + vh.reused.length} to fix`, sub: 'Weak or reused', go: () => { state.healthTab = null; go('category', { category: 'health', healthCat: null, from: null }); } });
-  if (vh.expiring.length) {
-    const first = vh.expiring[0], e = expiryOf(first);
-    chips.push({ tone: e && e.status === 'expired' ? 'bad' : 'mid', head: vh.expiring.length > 1 ? `${vh.expiring.length} expiring` : first.title,
-      sub: vh.expiring.length > 1 ? first.title : (expiryTag(first, true) ? expiryTag(first, true).textContent : 'Expiring soon'),
+  const shown = docStripOn() ? new Set(expiringDocs().map((x) => x.it)) : new Set();
+  const exp = vh.expiring.filter((it) => !shown.has(it));
+  if (exp.length) {
+    const first = exp[0], e = expiryOf(first);
+    chips.push({ tone: e && e.status === 'expired' ? 'bad' : 'mid', head: exp.length > 1 ? `${exp.length} expiring` : first.title,
+      sub: exp.length > 1 ? first.title : (expiryTag(first, true) ? expiryTag(first, true).textContent : 'Expiring soon'),
       go: () => go('category', { category: 'expiring', from: null }) });
   }
   const soon = state.data.items.map((it) => ({ it, r: renewInfo(it) })).filter((x) => x.r && x.r.days <= 7).sort((a, b) => a.r.days - b.r.days);
@@ -1676,6 +1702,7 @@ VIEWS.vault = () => {
     topBar(arranging ? 'Drag to rearrange' : logo('sm'), left, right),
     !arranging && h('div', { class: `pull-hint ${(() => { try { return homeShortcuts() || localStorage.getItem('oy.pulled') ? '' : 'first'; } catch { return ''; } })()}`, 'aria-hidden': 'true' }, icon('search', 'ico'), h('span', { class: 'ph-a' }, 'Pull down to search'), h('span', { class: 'ph-b' }, 'Let go to search')),
     !arranging && homeHeader(),
+    !arranging && docAlerts(),
     !arranging && homeShortcuts() && homeTools(),
     !arranging && h('button', { class: 'sync-bar', hidden: !(isDrive() && !S.hasToken()), onclick: reconnectDrive },
       icon('recent', 'ico'), h('span', {}, 'Sync paused — tap to reconnect Google Drive')),
@@ -4136,7 +4163,7 @@ VIEWS.settings = () => {
         switchRow('Lock when I leave the app', 'Locks as soon as you switch apps or lock your phone', leaveOn, async () => { prefs.lockOnLeave = !leaveOn; render(); await save(); }),
         h('label', { class: 'setting-row static' }, h('span', { class: 'setting-label' }, leaveOn ? 'While open, lock after' : 'Auto-lock after'), lockSel),
         switchRow('Check for leaked passwords', 'Weekly, and whenever you save a password', prefs.autoBreach !== false, async () => { prefs.autoBreach = prefs.autoBreach === false; render(); await save(); }),
-        switchRow('Renewal alerts', 'When a passport, licence or Medicare card is close to expiring', prefs.expiryAlerts !== false, async () => { prefs.expiryAlerts = prefs.expiryAlerts === false; render(); await save(); })),
+        switchRow('Renewal alerts', 'A warning on the home screen and when you open OY! as a passport, licence, Medicare card or other document gets close to expiring', prefs.expiryAlerts !== false, async () => { prefs.expiryAlerts = prefs.expiryAlerts === false; render(); await save(); })),
       section('Travel mode',
         switchRow('Travel mode', travelOn() ? 'On — hidden folders need your master password to come back' : 'Hide chosen folders before a trip',
           travelOn(), () => (travelOn() ? travelTurnOff() : travelTurnOn())),

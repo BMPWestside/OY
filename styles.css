@@ -1567,3 +1567,23 @@ body.is-home .home-grid.compact { gap: 6px 10px; padding-block: 12px calc(10px +
 .home-grid.compact .home-badge { min-width: 18px; height: 18px; font-size: .68rem; padding: 0 5px; }
 /* short phones (iPhone SE): keep two quick-copy rows so the folders stay a usable size */
 @media (max-height: 700px) { .quick-row:nth-child(3) { display: none; } .need { min-height: 46px; padding: 6px 9px; } }
+
+/* ---------- Document expiry on home (shown with Home shortcuts on or off) ---------- */
+.doc-alerts { flex: none; padding-top: 8px;
+  padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px)); }
+.doc-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(78%, 1fr); gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.doc-row::-webkit-scrollbar { display: none; }
+.doc-row:has(> :nth-child(2):last-child) { grid-auto-columns: minmax(0, 1fr); }
+.doc-chip { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 50px; padding: 7px 12px; border-radius: 13px; text-align: left; cursor: pointer;
+  scroll-snap-align: start; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: inherit; }
+.doc-ico { width: 22px; height: 22px; flex: none; }
+.doc-text { display: grid; min-width: 0; }
+.doc-text b { font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-text span { font-size: .74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-bad { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+.doc-bad b, .doc-bad .doc-ico { color: var(--danger); }
+.doc-mid { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
+.doc-mid .doc-ico { color: var(--warn); }
+[data-glass="on"] .doc-chip { background: var(--glass); border-color: var(--glass-line); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+@media (max-height: 700px) { .doc-chip { min-height: 44px; padding: 5px 10px; } }
