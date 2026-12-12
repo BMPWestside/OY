@@ -427,6 +427,7 @@ let lastScreen = null;
 function render() {
   const view = VIEWS[state.screen] || VIEWS.welcome;
   document.body.classList.toggle('is-home', state.screen === 'vault' && !!state.data);
+  document.body.classList.toggle('is-settings', state.screen === 'settings' && !!state.data);
   const el = view();
   if (state.noAnim) state.noAnim = false;
   else if (lastScreen && lastScreen !== state.screen && el && el.classList) {
@@ -1697,7 +1698,7 @@ VIEWS.vault = () => {
         iconBtn('lock', 'Lock', () => { clearClipboard(true); lock('Locked'); }));
   const left = arranging
     ? h('button', { class: 'icon-btn text muted-btn', onclick: () => { state.arranging = null; render(); } }, 'Cancel')
-    : iconBtn('settings', 'Settings', () => go('settings'));
+    : iconBtn('settings', 'Settings', () => { state.settingsTab = 'general'; go('settings'); });
   return h('div', { class: 'screen home' },
     topBar(arranging ? 'Drag to rearrange' : logo('sm'), left, right),
     !arranging && h('div', { class: `pull-hint ${(() => { try { return homeShortcuts() || localStorage.getItem('oy.pulled') ? '' : 'first'; } catch { return ''; } })()}`, 'aria-hidden': 'true' }, icon('search', 'ico'), h('span', { class: 'ph-a' }, 'Pull down to search'), h('span', { class: 'ph-b' }, 'Let go to search')),
@@ -1707,7 +1708,7 @@ VIEWS.vault = () => {
     !arranging && h('button', { class: 'sync-bar', hidden: !(isDrive() && !S.hasToken()), onclick: reconnectDrive },
       icon('recent', 'ico'), h('span', {}, 'Sync paused — tap to reconnect Google Drive')),
     !arranging && backupNudge(),
-    !arranging && travelOn() && h('button', { class: 'travel-bar', onclick: () => go('settings') }, svgEl('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>', 'travel-ico'), h('span', {}, 'Travel mode is on')),
+    !arranging && travelOn() && h('button', { class: 'travel-bar', onclick: () => { state.settingsTab = 'alerts'; go('settings'); } }, svgEl('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>', 'travel-ico'), h('span', {}, 'Travel mode is on')),
     grid,
     arranging && h('button', { class: 'btn link subtle reset-order', onclick: () => { state.arranging = allHomeKeys(); render(); } }, 'Reset to original order'));
 };
@@ -4113,10 +4114,12 @@ VIEWS.settings = () => {
   const rowBtn = (label, sub, onclick, cls = '') => h('button', { class: `setting-row ${cls}`, onclick },
     h('span', {}, h('span', { class: 'setting-label' }, label), sub && h('span', { class: 'setting-sub' }, sub)), h('span', { class: 'chev' }, '›'));
 
-  return h('div', { class: 'screen' },
-    topBar('Settings', iconBtn('back', 'Back', () => go('vault')), null, { large: true }),
-    h('div', { class: 'content stack' },
-      largeTitle('Settings', null),
+  // Settings is split into tabs so the page fits one screen; only the list under the tabs scrolls
+  const TABS = [['general', 'General'], ['look', 'Look'], ['security', 'Security'], ['alerts', 'Alerts'], ['backup', 'Backup']];
+  const tab = TABS.some(([k]) => k === state.settingsTab) ? state.settingsTab : 'general';
+  const binN = (state.data.bin || []).length;
+  const panes = {
+    general: () => [
       section('Account',
         h('div', { class: 'setting-row static' }, h('span', {},
           h('span', { class: 'setting-label' }, isDrive() ? state.account.email : 'This device only'),
@@ -4128,40 +4131,38 @@ VIEWS.settings = () => {
         h('label', { class: 'setting-row static' }, h('span', { class: 'setting-label' }, 'Your name'),
           h('input', { class: 'input name-input', id: 'set-name', value: prefs.name || '', placeholder: 'For the greeting', maxlength: 24, autocomplete: 'given-name',
             onchange: async (e) => { prefs.name = e.target.value.trim(); await save(); toast('Saved'); } }))),
-      section('Icons', iconStyleDropdown()),
-      section('Look', (() => {
-        const on = savedGlass();
-        const sw = h('button', { class: `switch ${on ? 'on' : ''}`, role: 'switch', 'aria-checked': String(on), 'aria-label': 'Glass effect',
-          onclick: () => { setGlass(!on); render(); } }, h('span', { class: 'knob' }));
-        return h('div', { class: 'setting-row static' },
-          h('span', {}, h('span', { class: 'setting-label' }, 'Glass effect'), h('span', { class: 'setting-sub' }, 'See-through panels over a soft colour glow')), sw);
-      })(), (() => {
-        const on = logosOn();
-        const sw = h('button', { class: `switch ${on ? 'on' : ''}`, role: 'switch', 'aria-checked': String(on), 'aria-label': 'Show website logos',
-          onclick: async () => { prefs.logos = !on; render(); await save(); } }, h('span', { class: 'knob' }));
-        return h('div', { class: 'setting-row static' },
-          h('span', {}, h('span', { class: 'setting-label' }, 'Show website & bank logos'),
-            h('span', { class: 'setting-sub' }, 'Asks each website or bank for its own logo. They can see a logo was requested, but never your details.')), sw);
-      })(),
-        switchRow('Home shortcuts', 'Search bar, things that need you and quick copy on the home screen', homeShortcuts(), async () => { prefs.homeShortcuts = !homeShortcuts(); render(); await save(); }),
-        h('div', { class: 'setting-row static appearance-row' }, h('span', { class: 'setting-label' }, 'Text size'),
-          h('div', { class: 'seg seg-sm', role: 'radiogroup', 'aria-label': 'Text size' },
-            TEXT_SIZES.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(savedText() === v),
-              class: `seg-opt ${savedText() === v ? 'on' : ''}`, onclick: () => { setText(v); render(); } }, l))))),
+      section('This device',
+        rowBtn('Lock now', null, () => { clearClipboard(true); lock('Locked'); }),
+        rowBtn('Quick tour', 'Three tips for getting around', showTour),
+        rowBtn('Remove vault from this device', null, removeFromDevice, 'danger-text')),
+      h('p', { class: 'note center' }, 'OY! v1.0 · AES‑256 encryption on your device')],
+    look: () => [
       section('Theme', themeDropdown(),
-        h('div', { class: 'setting-row static appearance-row' }, h('span', { class: 'setting-label' }, 'Appearance'),
+        h('div', { class: 'setting-row static appearance-row' }, h('span', {}, h('span', { class: 'setting-label' }, 'Appearance'), h('span', { class: 'setting-sub' }, 'Auto follows your phone')),
           h('div', { class: 'seg seg-sm', role: 'radiogroup', 'aria-label': 'Appearance' },
             [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('button', { type: 'button', role: 'radio',
               'aria-checked': String(savedAppearance() === v), class: `seg-opt ${savedAppearance() === v ? 'on' : ''}`,
               onclick: () => { setAppearance(v); render(); } }, l)))),
-        h('p', { class: 'setting-sub theme-note' }, 'Auto follows your phone’s light or dark mode.')),
-      section('Security',
+        h('div', { class: 'setting-row static appearance-row' }, h('span', { class: 'setting-label' }, 'Text size'),
+          h('div', { class: 'seg seg-sm', role: 'radiogroup', 'aria-label': 'Text size' },
+            TEXT_SIZES.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(savedText() === v),
+              class: `seg-opt ${savedText() === v ? 'on' : ''}`, onclick: () => { setText(v); render(); } }, l))))),
+      section('Screen',
+        iconStyleDropdown(),
+        switchRow('Home shortcuts', 'Search bar, things that need you and quick copy on the home screen', homeShortcuts(), async () => { prefs.homeShortcuts = !homeShortcuts(); render(); await save(); }),
+        switchRow('Glass effect', 'See-through panels over a soft colour glow', savedGlass(), () => { setGlass(!savedGlass()); render(); }),
+        switchRow('Show website & bank logos', 'Asks each website or bank for its own logo. They can see a logo was requested, but never your details.', logosOn(), async () => { prefs.logos = !logosOn(); render(); await save(); }))],
+    security: () => [
+      section('Unlock',
         bioRow(),
+        switchRow('Lock when I leave the app', 'Locks as soon as you switch apps or lock your phone', leaveOn, async () => { prefs.lockOnLeave = !leaveOn; render(); await save(); }),
+        h('label', { class: 'setting-row static' }, h('span', { class: 'setting-label' }, leaveOn ? 'While open, lock after' : 'Auto-lock after'), lockSel)),
+      section('Getting back in',
         rowBtn('Change master password', null, changePw),
         rowBtn('New recovery key', 'Use if you lost the old one', newRecovery),
-        rowBtn('Emergency kit', 'A printable sheet so family can get in if they ever need to', () => go('kit')),
-        switchRow('Lock when I leave the app', 'Locks as soon as you switch apps or lock your phone', leaveOn, async () => { prefs.lockOnLeave = !leaveOn; render(); await save(); }),
-        h('label', { class: 'setting-row static' }, h('span', { class: 'setting-label' }, leaveOn ? 'While open, lock after' : 'Auto-lock after'), lockSel),
+        rowBtn('Emergency kit', 'A printable sheet so family can get in if they ever need to', () => go('kit')))],
+    alerts: () => [
+      section('Warnings',
         switchRow('Check for leaked passwords', 'Weekly, and whenever you save a password', prefs.autoBreach !== false, async () => { prefs.autoBreach = prefs.autoBreach === false; render(); await save(); }),
         switchRow('Renewal alerts', 'A warning on the home screen and when you open OY! as a passport, licence, Medicare card or other document gets close to expiring', prefs.expiryAlerts !== false, async () => { prefs.expiryAlerts = prefs.expiryAlerts === false; render(); await save(); })),
       section('Travel mode',
@@ -4171,21 +4172,28 @@ VIEWS.settings = () => {
           const t = prefs.travel && prefs.travel.hide;
           if (!t) return 'Bank accounts, cards and more';
           return t.length ? t.map((k) => typeDef(k).label).join(', ') : 'None chosen';
-        })(), () => (travelOn() ? toast('Turn travel mode off to change this') : travelPicker()))),
-      section('Tidy up',
-        rowBtn('Find duplicates', (() => { const n = findDuplicates().length; return n ? `${n} possible duplicate${n > 1 ? 's' : ''}` : 'None right now'; })(), () => go('dupes', { dupesBack: { screen: 'settings' } })),
-        rowBtn('Subscriptions', subsTotal() ? `${money(subsTotal())} a month` : 'Track what you pay for each month', () => go('category', { category: 'subs', from: null }))),
+        })(), () => (travelOn() ? toast('Turn travel mode off to change this') : travelPicker())))],
+    backup: () => [
       section('Backup',
-        rowBtn('Recently deleted', `${(state.data.bin || []).length} item${(state.data.bin || []).length === 1 ? '' : 's'} · kept for ${BIN_DAYS} days`, () => go('bin')),
-        rowBtn('Import passwords', 'From Apple Passwords, Chrome or Bitwarden', importSheet),
         rowBtn('Export encrypted backup', state.data.prefs.lastBackup ? `Last backup ${agoText(state.data.prefs.lastBackup)} · opens only with your master password` : 'Opens only with your master password', exportBackup),
+        isDrive() && rowBtn('Earlier versions', 'Go back to a daily copy from the last 14 days', earlierVersions),
         rowBtn('Restore from backup', 'Replaces what is in your vault now', () => restoreBackup({ replacingCurrent: true })),
-        isDrive() && rowBtn('Earlier versions', 'Go back to a daily copy from the last 14 days', earlierVersions)),
-      section('Help', rowBtn('Quick tour', 'Three tips for getting around', showTour)),
-      section('This device',
-        rowBtn('Lock now', null, () => { clearClipboard(true); lock('Locked'); }),
-        rowBtn('Remove vault from this device', null, removeFromDevice, 'danger-text')),
-      h('p', { class: 'note center' }, 'OY! v1.0 · AES‑256 encryption on your device')));
+        rowBtn('Import passwords', 'From Apple Passwords, Chrome or Bitwarden', importSheet)),
+      section('Tidy up',
+        rowBtn('Recently deleted', `${binN} item${binN === 1 ? '' : 's'} · kept for ${BIN_DAYS} days`, () => go('bin')),
+        rowBtn('Find duplicates', (() => { const n = findDuplicates().length; return n ? `${n} possible duplicate${n > 1 ? 's' : ''}` : 'None right now'; })(), () => go('dupes', { dupesBack: { screen: 'settings' } })),
+        rowBtn('Subscriptions', subsTotal() ? `${money(subsTotal())} a month` : 'Track what you pay for each month', () => go('category', { category: 'subs', from: null })))]
+  };
+  let body;
+  try { body = panes[tab](); }
+  catch (e) { console.warn('Settings tab failed', e); body = [h('p', { class: 'note center' }, 'This section could not open. Try another tab.')]; }
+
+  return h('div', { class: 'screen settings' },
+    topBar('Settings', iconBtn('back', 'Back', () => go('vault')), null),
+    h('div', { class: 'settings-tabs', role: 'tablist', 'aria-label': 'Settings sections' },
+      TABS.map(([k, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === tab), class: `settings-tab ${k === tab ? 'on' : ''}`,
+        onclick: () => { state.settingsTab = k; render(); } }, l))),
+    h('div', { class: 'settings-pane', role: 'tabpanel' }, ...body));
 };
 
 // ---------------- Boot ----------------

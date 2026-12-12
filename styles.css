@@ -1587,3 +1587,24 @@ body.is-home .home-grid.compact { gap: 6px 10px; padding-block: 12px calc(10px +
 .doc-mid .doc-ico { color: var(--warn); }
 [data-glass="on"] .doc-chip { background: var(--glass); border-color: var(--glass-line); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 @media (max-height: 700px) { .doc-chip { min-height: 44px; padding: 5px 10px; } }
+
+/* ---------- Settings: tabs on top, one screen high, only the list scrolls ---------- */
+body.is-settings { height: 100%; overflow: hidden; display: flex; flex-direction: column; }
+body.is-settings #app { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+body.is-settings .screen.settings { flex: 1; min-height: 0; padding-bottom: 0; display: flex; flex-direction: column; }
+.settings-tabs { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 13px;
+  margin: 10px max(14px, env(safe-area-inset-right, 0px)) 6px max(14px, env(safe-area-inset-left, 0px));
+  background: var(--surface); border: 1px solid var(--line); }
+.settings-tab { border: 0; background: none; padding: 8px 2px; border-radius: 10px; font: inherit; font-weight: 600; font-size: .8rem; color: var(--muted); cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings-tab.on { background: var(--gold); color: var(--on-gold); }
+.settings-pane { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 4px max(14px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px)); }
+.settings-pane .card { padding: 2px 14px; }
+.settings-pane .section-title { padding: 10px 0 4px; }
+.settings-pane .setting-row { padding: 10px 0; }
+.settings-pane .setting-sub { font-size: .76rem; line-height: 1.3; }
+.settings-pane .note { margin: 2px 0 0; font-size: .78rem; }
+[data-glass="on"] .settings-tabs { background: var(--glass); border-color: var(--glass-line); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+@media (max-height: 700px) { .settings-pane .setting-row { padding: 8px 0; } .settings-tab { padding: 7px 2px; } }
