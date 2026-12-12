@@ -1442,6 +1442,50 @@ function homeOrder() {
   return [...missing.filter((k) => SPECIAL[k] && k !== 'expiring'), ...saved, ...missing.filter((k) => !SPECIAL[k])];
 }
 
+// ---------- Compact home: search bar, "Needs you" and quick copy above the folders ----------
+function homeShortcuts() { return !(state.data && state.data.prefs.homeShortcuts === false); }
+function needsYou() {
+  const vh = vaultHealth();
+  const chips = [];
+  if (vh.leaked.length) chips.push({ tone: 'bad', head: `${vh.leaked.length} leaked`, sub: 'Change today', go: () => { state.healthTab = 'leaked'; go('category', { category: 'health', healthCat: null, from: null }); } });
+  else if (vh.weak.length + vh.reused.length) chips.push({ tone: 'mid', head: `${vh.weak.length + vh.reused.length} to fix`, sub: 'Weak or reused', go: () => { state.healthTab = null; go('category', { category: 'health', healthCat: null, from: null }); } });
+  if (vh.expiring.length) {
+    const first = vh.expiring[0], e = expiryOf(first);
+    chips.push({ tone: e && e.status === 'expired' ? 'bad' : 'mid', head: vh.expiring.length > 1 ? `${vh.expiring.length} expiring` : first.title,
+      sub: vh.expiring.length > 1 ? first.title : (expiryTag(first, true) ? expiryTag(first, true).textContent : 'Expiring soon'),
+      go: () => go('category', { category: 'expiring', from: null }) });
+  }
+  const soon = state.data.items.map((it) => ({ it, r: renewInfo(it) })).filter((x) => x.r && x.r.days <= 7).sort((a, b) => a.r.days - b.r.days);
+  if (soon.length) chips.push({ tone: 'plain', head: soon.length > 1 ? `${soon.length} renewals` : soon[0].it.title, sub: soon[0].r.text,
+    go: () => go('category', { category: 'subs', from: null }) });
+  if (!chips.length) return null;
+  return h('section', { class: 'needs', 'aria-label': 'Needs you' },
+    h('p', { class: 'home-cap' }, `Needs you · ${chips.length}`),
+    h('div', { class: 'needs-row' }, chips.slice(0, 3).map((c) => h('button', { class: `need need-${c.tone}`, onclick: c.go },
+      h('b', {}, c.head), h('span', {}, c.sub)))));
+}
+function quickCopy() {
+  const rows = state.data.items.filter((it) => { const k = passwordKey(it); return k && it.fields[k] && ['login', 'email', 'wifi', 'bank'].includes(it.type); })
+    .sort((a, b) => Math.max(b.used || 0, b.updated || 0) - Math.max(a.used || 0, a.updated || 0)).slice(0, 3);
+  if (!rows.length) return null;
+  return h('section', { class: 'quick', 'aria-label': 'Quick copy' },
+    h('p', { class: 'home-cap' }, 'Quick copy'),
+    h('ul', { class: 'quick-list' }, rows.map((it) => h('li', { class: 'quick-row' },
+      h('button', { class: 'quick-main', onclick: () => go('item', { itemId: it.id, from: null }) },
+        avatar(it), h('span', { class: 'quick-text' }, h('b', {}, it.title), h('span', {}, itemSubtitle(it) || typeDef(it.type).one))),
+      h('button', { class: 'quick-copy', 'aria-label': `Copy password for ${it.title}`,
+        onclick: () => { copy(it.fields[passwordKey(it)], 'Password copied'); it.used = Date.now(); save(); } }, icon('copy', 'ico'))))));
+}
+// If anything here fails, the home screen still shows the folders as before
+function homeTools() {
+  try { return h('div', { class: 'home-tools' }, searchBar(), needsYou(), quickCopy()); }
+  catch (e) { console.warn('Home shortcuts skipped', e); return null; }
+}
+function searchBar() {
+  return h('button', { class: 'home-search', onclick: openSearch }, icon('search', 'ico'),
+    h('span', {}, `Search ${state.data.items.length} item${state.data.items.length === 1 ? '' : 's'}`));
+}
+
 VIEWS.vault = () => {
   const counts = {};
   const homeKeys = allHomeKeys();
@@ -1482,9 +1526,10 @@ VIEWS.vault = () => {
       h('span', { class: 'home-count' }, counts[k] || ''), h('span', { class: 'home-chev' }, '›'));
     return el;
   };
-  const grid = h('nav', { class: `home-grid ${listView ? 'as-list' : ''} ${arranging ? 'arranging' : ''}`, 'aria-label': 'Vault',
+  const compact = !listView && !arranging && homeShortcuts();
+  const grid = h('nav', { class: `home-grid ${listView ? 'as-list' : ''} ${arranging ? 'arranging' : ''} ${compact ? 'compact' : ''}`, 'aria-label': 'Vault',
     onpointerdown: (e) => { if (!state.arranging) pull.start(e); },
-    style: `--rows:${listView ? order.length : Math.ceil(order.length / 3)}` }, order.map(tile));
+    style: `--rows:${listView ? order.length : Math.ceil(order.length / (compact ? 4 : 3))}` }, order.map(tile));
 
   // drag to reorder: tiles swap places as your finger passes over them
   function startDrag(e, el) {
@@ -1517,8 +1562,9 @@ VIEWS.vault = () => {
     : iconBtn('settings', 'Settings', () => go('settings'));
   return h('div', { class: 'screen home' },
     topBar(arranging ? 'Drag to rearrange' : logo('sm'), left, right),
-    !arranging && h('div', { class: `pull-hint ${(() => { try { return localStorage.getItem('oy.pulled') ? '' : 'first'; } catch { return ''; } })()}`, 'aria-hidden': 'true' }, icon('search', 'ico'), h('span', { class: 'ph-a' }, 'Pull down to search'), h('span', { class: 'ph-b' }, 'Let go to search')),
+    !arranging && h('div', { class: `pull-hint ${(() => { try { return homeShortcuts() || localStorage.getItem('oy.pulled') ? '' : 'first'; } catch { return ''; } })()}`, 'aria-hidden': 'true' }, icon('search', 'ico'), h('span', { class: 'ph-a' }, 'Pull down to search'), h('span', { class: 'ph-b' }, 'Let go to search')),
     !arranging && homeHeader(),
+    !arranging && homeShortcuts() && homeTools(),
     !arranging && h('button', { class: 'sync-bar', hidden: !(isDrive() && !S.hasToken()), onclick: reconnectDrive },
       icon('recent', 'ico'), h('span', {}, 'Sync paused — tap to reconnect Google Drive')),
     !arranging && backupNudge(),
@@ -3928,6 +3974,7 @@ VIEWS.settings = () => {
           h('span', {}, h('span', { class: 'setting-label' }, 'Show website & bank logos'),
             h('span', { class: 'setting-sub' }, 'Asks each website or bank for its own logo. They can see a logo was requested, but never your details.')), sw);
       })(),
+        switchRow('Home shortcuts', 'Search bar, things that need you and quick copy on the home screen', homeShortcuts(), async () => { prefs.homeShortcuts = !homeShortcuts(); render(); await save(); }),
         h('div', { class: 'setting-row static appearance-row' }, h('span', { class: 'setting-label' }, 'Text size'),
           h('div', { class: 'seg seg-sm', role: 'radiogroup', 'aria-label': 'Text size' },
             TEXT_SIZES.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(savedText() === v),

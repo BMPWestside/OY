@@ -1532,3 +1532,37 @@ html[data-text="larger"] { font-size: 125%; }
 /* ---------- Import sheet ---------- */
 .import-tabs { display: grid; grid-template-columns: repeat(4, 1fr); }
 .import-steps { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: .92rem; }
+
+/* ---------- Compact home: search, Needs you, Quick copy ---------- */
+.home-tools { flex: none; display: grid; gap: 10px; padding-top: 6px;
+  padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px)); }
+.home-search { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 14px; cursor: pointer; text-align: left;
+  border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: inherit; font-size: .95rem; }
+.home-search .ico { width: 18px; height: 18px; color: var(--gold); }
+.home-cap { font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.needs-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.need { display: grid; gap: 2px; min-height: 54px; padding: 8px 10px; border-radius: 13px; text-align: left; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: inherit; min-width: 0; }
+.need b { font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.need span { font-size: .74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.need-bad { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+.need-bad b { color: var(--danger); }
+.need-mid { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
+.quick-list { list-style: none; margin: 0; padding: 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+.quick-row { display: flex; align-items: center; gap: 4px; padding-right: 4px; }
+.quick-row + .quick-row { border-top: 1px solid var(--line); }
+.quick-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 0; background: none; cursor: pointer; text-align: left; color: var(--fg); font: inherit; }
+.quick-main > :first-child { width: 32px; height: 32px; flex: none; font-size: .85rem; }
+.quick-text { display: grid; min-width: 0; }
+.quick-text b { font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-text span { font-size: .75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-copy { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px; cursor: pointer;
+  background: color-mix(in srgb, var(--gold) 14%, transparent); color: var(--gold); }
+.quick-copy .ico { width: 18px; height: 18px; }
+[data-glass="on"] .home-search, [data-glass="on"] .need, [data-glass="on"] .quick-list { background: var(--glass); border-color: var(--glass-line); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.home-grid.compact { grid-template-columns: repeat(4, 1fr); }
+body.is-home .home-grid.compact { gap: 6px 10px; padding-block: 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+.home-grid.compact .home-label { font-size: .7rem; }
+.home-grid.compact .home-badge { min-width: 18px; height: 18px; font-size: .68rem; padding: 0 5px; }
+/* short phones (iPhone SE): keep two quick-copy rows so the folders stay a usable size */
+@media (max-height: 700px) { .quick-row:nth-child(3) { display: none; } .need { min-height: 46px; padding: 6px 9px; } }
